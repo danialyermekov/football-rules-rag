@@ -148,7 +148,11 @@ class ContextPackingTests(unittest.TestCase):
             pack_context([chunk], 0, len)
 
 
+CLEANED_PAGES = Path(__file__).resolve().parents[1] / "data/processed/cleaned-pages.jsonl"
+
+
 class EvaluationDatasetTests(unittest.TestCase):
+    @unittest.skipUnless(CLEANED_PAGES.exists(), "Local cleaned corpus is unavailable")
     def test_v2_gold_does_not_depend_on_chunk_ids(self):
         script = Path(__file__).resolve().parents[1] / "scripts/evaluate_retrieval.py"
         namespace = runpy.run_path(str(script))
