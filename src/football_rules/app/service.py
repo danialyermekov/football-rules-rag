@@ -9,23 +9,15 @@ from google import genai
 from google.genai import types
 
 from football_rules.config import (
-    DEFAULT_ASK_EMBEDDING,
-    DEFAULT_BRANCH_DEPTH,
     DEFAULT_CHUNKS_PATH,
-    DEFAULT_CONTEXT_BUDGET,
     DEFAULT_DEVICE,
+    DEFAULT_GENERATION_MODEL,
     DEFAULT_QDRANT_PATH,
-    SUPPORTED_LANGUAGES,
+    LANGUAGE_CHOICES,
     SUPPORTED_MODELS,
 )
-from football_rules.evaluation.tracking import configure_tracking
 from football_rules.generation.gemini import generate_answer, valid_citations
-from football_rules.retrieval.bm25 import BM25Retriever
-from football_rules.retrieval.context import pack_context
-from football_rules.retrieval.embeddings import QWEN_MODEL_ID, load_embedder
-from football_rules.retrieval.hybrid import HybridRetriever
-from football_rules.retrieval.reranking import CrossEncoderReranker
-from football_rules.retrieval.store import DenseRetriever, resolve_collection
+from football_rules.retrieval.pipeline import RetrievalPipeline
 
 
 def generation_options(model: str) -> dict[str, Any]:
@@ -44,6 +36,19 @@ def generation_options(model: str) -> dict[str, Any]:
         }
 
     return {}
+
+
+def detect_language(text: str) -> str:
+    """Guess ru/en from the alphabet: any Cyrillic majority means Russian."""
+    cyrillic = sum("а" <= char <= "я" or char == "ё" for char in text.lower())
+    latin = sum("a" <= char <= "z" for char in text.lower())
+    return "ru" if cyrillic >= latin and cyrillic else "en"
+
+
+def resolve_language(language: str, text: str) -> str:
+    if language not in LANGUAGE_CHOICES:
+        raise ValueError(f"Language must be one of {', '.join(LANGUAGE_CHOICES)}")
+    return detect_language(text) if language == "auto" else language
 
 
 def _serialize_options(options: dict[str, Any]) -> dict[str, Any]:
@@ -71,29 +76,17 @@ class AskSession:
         device: str = DEFAULT_DEVICE,
     ) -> None:
         self._api_key = self._load_api_key()
-        self.database = database
-        self.collection = resolve_collection(database, collection, QWEN_MODEL_ID)
-        self.chunks_path = chunks_path
-        self.rerank = rerank
-
-        configure_tracking()
-
-        self.embedder = load_embedder(DEFAULT_ASK_EMBEDDING, device=device)
-        self.lexical = BM25Retriever(chunks_path)
-        self.dense = DenseRetriever(database, self.collection, self.embedder)
-
-        try:
-            self.retriever = HybridRetriever(self.dense, self.lexical)
-            self.reranker = (
-                CrossEncoderReranker(device=device, model_name="qwen3-0.6b")
-                if rerank
-                else None
-            )
-        except Exception:
-            self.dense.close()
-            raise
-
+        self.pipeline = RetrievalPipeline(
+            database, collection, chunks_path, rerank=rerank, device=device
+        )
         self._closed = False
+
+    @property
+    def rerank(self) -> bool:
+        return self.pipeline.rerank
+
+    def set_rerank(self, enabled: bool) -> None:
+        self.pipeline.set_rerank(enabled)
 
     @staticmethod
     def _load_api_key() -> str:
@@ -114,25 +107,7 @@ class AskSession:
     def close(self) -> None:
         if not self._closed:
             self._closed = True
-            self.dense.close()
-
-    def _count_tokens(self, text: str) -> int:
-        counter = getattr(self.embedder, "count_tokens", None)
-
-        if callable(counter):
-            return int(counter(text))
-
-        return len(text.split())
-
-    def _retrieve_context(self, query: str, language: str) -> dict[str, Any]:
-        documents = self.retriever.search(query, language, DEFAULT_BRANCH_DEPTH)[
-            :DEFAULT_BRANCH_DEPTH
-        ]
-
-        if self.reranker is not None:
-            documents = self.reranker.rerank(query, documents)
-
-        return pack_context(documents, DEFAULT_CONTEXT_BUDGET, self._count_tokens)
+            self.pipeline.close()
 
     def _generate(
         self,
@@ -161,15 +136,17 @@ class AskSession:
     def ask(
         self,
         query: str,
-        language: str = "ru",
-        model: str = "gemini-2.5-flash-lite",
+        language: str = "auto",
+        model: str = DEFAULT_GENERATION_MODEL,
     ) -> dict[str, Any]:
         """Answer a single question using Hybrid retrieval and grounded Gemini."""
-        if not query.strip() or language not in SUPPORTED_LANGUAGES:
-            raise ValueError("Provide a nonempty question and language ru/en")
+        if not query.strip():
+            raise ValueError("Question must not be empty")
+
+        language = resolve_language(language, query)
 
         options = generation_options(model)
-        context = self._retrieve_context(query, language)
+        context = self.pipeline.retrieve(query, language)
         output = self._generate(query, language, context["text"], model, options)
 
         output.update(
@@ -181,14 +158,7 @@ class AskSession:
                 "context_token_count": context["token_count"],
                 "documents": context["documents"],
                 "settings": {
-                    "database": str(self.database),
-                    "collection": self.collection,
-                    "chunks_path": str(self.chunks_path),
-                    "embedding": DEFAULT_ASK_EMBEDDING,
-                    "strategy": "hybrid+rerank" if self.rerank else "hybrid",
-                    "rerank": self.rerank,
-                    "candidate_depth": DEFAULT_BRANCH_DEPTH,
-                    "token_budget": DEFAULT_CONTEXT_BUDGET,
+                    **self.pipeline.settings(),
                     "generation_options": _serialize_options(options),
                 },
             }
@@ -208,8 +178,9 @@ def ask_question(
     device: str = DEFAULT_DEVICE,
 ) -> dict[str, Any]:
     """Convenience one-shot entrypoint that opens and closes an AskSession."""
-    if not query.strip() or language not in SUPPORTED_LANGUAGES:
-        raise ValueError("Provide a nonempty question and language ru/en")
+    if not query.strip():
+        raise ValueError("Question must not be empty")
+    resolve_language(language, query)
 
     with AskSession(
         database=database, collection=collection, rerank=rerank, device=device

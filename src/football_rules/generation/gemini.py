@@ -1,6 +1,5 @@
 """Grounded Gemini answer generation from retrieved context."""
 
-import math
 from time import perf_counter
 from typing import Any, Literal
 
@@ -8,7 +7,7 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 
-MODEL = "gemini-2.5-flash-lite"
+from football_rules.config import DEFAULT_GENERATION_MODEL
 
 SYSTEM_PROMPT = """You explain football Laws of the Game 2026/27 to an amateur player.
 Answer in the question's language (ru or en), concisely, using only CONTEXT.
@@ -30,17 +29,6 @@ class Answer(BaseModel):
     citations: list[str]
 
 
-def cited_documents(
-    citations: list[str], documents: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """Resolve page citations only against documents actually supplied to the LLM."""
-    return [
-        document
-        for document in documents
-        if f"{document['document_id']}:{document['pdf_page']}" in citations
-    ]
-
-
 def valid_citations(output: dict[str, Any]) -> bool:
     """Check that citations are non-empty, unique, and refer to supplied context pages."""
     citations = output["citations"]
@@ -54,16 +42,6 @@ def valid_citations(output: dict[str, Any]) -> bool:
         and len(citations) == len(set(citations))
         and set(citations).issubset(allowed)
     )
-
-
-def metric_value(value: Any) -> float:
-    """Reject NaN or out-of-range judge scores instead of converting them to zero."""
-    score = float(value)
-
-    if not math.isfinite(score) or not 0 <= score <= 1:
-        raise ValueError(f"Judge returned an undefined/out-of-range score: {score}")
-
-    return score
 
 
 def _empty_context_response(language: str) -> dict[str, Any]:
@@ -90,7 +68,7 @@ def generate_answer(
     language: str,
     context: str,
     *,
-    model: str = MODEL,
+    model: str = DEFAULT_GENERATION_MODEL,
     system_prompt: str = SYSTEM_PROMPT,
     guard_empty_context: bool = True,
     thinking_level: types.ThinkingLevel | None = None,

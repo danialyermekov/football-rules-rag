@@ -32,15 +32,15 @@ Dense: Qwen3-Embedding-0.6B -> Qdrant   Lexical: BM25 Okapi (k1=1.2, b=0.75)
                      │
                      ▼
             [retrieval/context.py]
-            pack_context: сборка целых чанков в бюджет 2048 токенов
+            pack_context: сборка целых чанков в бюджет 2048 токенов (токенизатор Qwen)
                      │
                      ▼
             [generation/gemini.py]
             Gemini + SYSTEM_PROMPT -> JSON {status, answer, citations}
                      │
                      ▼
-            [app/chat.py + cli.py]
-            CLI команды `ask` и `chat` + проверка допустимости ссылок
+            [app/service.py, app/chat.py, cli.py]
+            AskSession + CLI: `chat` (по умолчанию) и `ask`
 ```
 
 ## Слои и модули (`src/football_rules/`)
@@ -49,10 +49,10 @@ Dense: Qwen3-Embedding-0.6B -> Qdrant   Lexical: BM25 Okapi (k1=1.2, b=0.75)
 |---|---|---|
 | Конфигурация и I/O | `config.py`, `io.py`, `cli.py` | Пути, параметры по умолчанию, атомарная запись JSONL, CLI-команды |
 | Ingestion | `ingestion/pdf.py`, `cleaning.py`, `chunking.py` | Чтение PDF по манифесту, очистка страниц с сохранением координат исходного текста, чанкинг |
-| Retrieval | `retrieval/model_utils.py`, `embeddings.py`, `store.py`, `bm25.py`, `hybrid.py`, `reranking.py`, `context.py` | Выбор устройства, локальные эмбеддинги, Qdrant Local, BM25, RRF-слияние, опциональный reranker, упаковка контекста |
+| Retrieval | `retrieval/model_utils.py`, `embeddings.py`, `store.py`, `bm25.py`, `hybrid.py`, `reranking.py`, `context.py`, `pipeline.py` | Выбор устройства, Qwen3-эмбеддинги, Qdrant Local, BM25, RRF-слияние, опциональный reranker, упаковка контекста. `RetrievalPipeline` собирает их в один путь, общий для чата и оценки |
 | Generation | `generation/gemini.py` | Запрос к Gemini с JSON-схемой (`answered`, `insufficient_context`, `needs_clarification`), защита от пустого контекста и валидация `citations` |
-| App | `app/service.py`, `app/formatter.py`, `app/chat.py` | Слоистый уровень приложения: `AskSession` (оркестрация RAG), форматирование/сохранение ответов и интерактивный REPL `chat` |
-| Evaluation | `evaluation/evidence.py`, `ranking.py`, `ragas_adapter.py`, `budget.py`, `tracking.py` | Подсчёт Complete Evidence Rate (CER) по координатам текста, Recall@K/MRR/NDCG, Ragas-судьи, лимит расходов API и MLflow |
+| App | `app/service.py`, `app/formatter.py`, `app/chat.py` | `AskSession` (retrieval + Gemini, автоопределение языка), форматирование и сохранение ответов, интерактивный чат |
+| Evaluation | `evaluation/evidence.py`, `scripts/evaluate.py` | Complete Evidence Rate (CER) по координатам исходного текста для рабочей конфигурации |
 
 ## Ключевые инженерные решения
 
@@ -61,4 +61,5 @@ Dense: Qwen3-Embedding-0.6B -> Qdrant   Lexical: BM25 Okapi (k1=1.2, b=0.75)
 3. **Защита от галлюцинаций на уровне кода.**
    - При пустом контексте `generate_answer` возвращает `insufficient_context` локально, без вызова API.
    - `valid_citations` проверяет, что все ссылки (`document_id:pdf_page`) уникальны и действительно присутствовали в переданном контексте.
-4. **Разделение рабочего кода и оценочного контура.** `ask` и `chat` используют единый путь `HybridRetriever` → (опционально `CrossEncoderReranker`) → `pack_context` → `generate_answer`, не смешиваясь со скриптами оценки.
+4. **Один путь для продукта и оценки.** `chat`, `ask` и `scripts/evaluate.py` используют один и тот же `RetrievalPipeline` (`HybridRetriever` → опционально `CrossEncoderReranker` → `pack_context`), поэтому метрики относятся ровно к тому, что видит пользователь.
+5. **Только выигравшая конфигурация в коде.** Альтернативные эмбеддеры (BGE-M3, multilingual-E5), stemming, learned sparse, query rewriting, MLflow/Ragas-контур и прочие эксперименты удалены из `main`; они доступны в git-истории (тег `archive/research-experiments`), итоги в [experiments-summary.md](experiments-summary.md).

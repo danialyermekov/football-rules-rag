@@ -6,33 +6,9 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from football_rules.ingestion.pdf import load_sources, source_path
-from football_rules.retrieval.embeddings import QWEN_MODEL_ID, QWEN_MODEL_REVISION
-from football_rules.retrieval.reranking import QWEN_MODEL_ID as QWEN_RERANK_ID
-from football_rules.retrieval.reranking import QWEN_REVISION as QWEN_RERANK_REVISION
+from football_rules.retrieval import embeddings, reranking
 
 USER_AGENT = "football-rules-rag/0.1 (+https://github.com)"
-
-EMBEDDING_FILES = (
-    "model.safetensors",
-    "config.json",
-    "tokenizer.json",
-    "tokenizer_config.json",
-    "config_sentence_transformers.json",
-    "modules.json",
-    "1_Pooling/config.json",
-)
-
-RERANKER_FILES = (
-    "config.json",
-    "model.safetensors",
-    "tokenizer.json",
-    "tokenizer_config.json",
-    "config_sentence_transformers.json",
-    "modules.json",
-    "sentence_bert_config.json",
-    "chat_template.jinja",
-    "1_LogitScore/config.json",
-)
 
 
 def _file_matches(path: Path, expected_bytes: int, expected_sha256: str) -> bool:
@@ -117,17 +93,17 @@ def main() -> None:
         download_pdfs(args.manifest, Path.cwd())
     if args.models:
         download_hf_model(
-            QWEN_MODEL_ID,
-            QWEN_MODEL_REVISION,
-            EMBEDDING_FILES,
-            Path("data/models/qwen3-embedding-0.6b"),
+            embeddings.MODEL_ID,
+            embeddings.MODEL_REVISION,
+            embeddings.MODEL_FILES,
+            embeddings.MODEL_DIR,
         )
     if args.reranker:
         download_hf_model(
-            QWEN_RERANK_ID,
-            QWEN_RERANK_REVISION,
-            RERANKER_FILES,
-            Path("data/models/qwen3-reranker-0.6b"),
+            reranking.MODEL_ID,
+            reranking.MODEL_REVISION,
+            reranking.MODEL_FILES,
+            reranking.MODEL_DIR,
         )
 
 

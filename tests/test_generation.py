@@ -7,9 +7,7 @@ from pydantic import ValidationError
 
 from football_rules.generation.gemini import (
     Answer,
-    cited_documents,
     generate_answer,
-    metric_value,
     valid_citations,
 )
 
@@ -66,7 +64,6 @@ class GenerationTests(unittest.TestCase):
             {"document_id": "en", "pdf_page": 10, "text": "second"},
             {"document_id": "ru", "pdf_page": 10, "text": "other"},
         ]
-        self.assertEqual(cited_documents(["en:10"], documents), documents[:2])
         for citations, expected in [
             (["en:10"], True),
             (["en:11"], False),
@@ -78,12 +75,6 @@ class GenerationTests(unittest.TestCase):
                     valid_citations({"citations": citations, "documents": documents}),
                     expected,
                 )
-
-    def test_undefined_judge_scores_are_not_successes_or_zeroes(self):
-        for value in [float("nan"), float("inf"), -0.1, 1.1]:
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                metric_value(value)
-        self.assertEqual(metric_value(0.75), 0.75)
 
     def test_answer_schema_rejects_unknown_status_and_empty_text(self):
         for fields in [

@@ -3,8 +3,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import mlflow
-
 from football_rules.io import write_jsonl
 from football_rules.retrieval.bm25 import BM25Retriever, tokenize
 
@@ -14,11 +12,6 @@ class BM25Tests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.path = Path(temporary.name) / "chunks.jsonl"
-        original_tracking_uri = mlflow.get_tracking_uri()
-        mlflow.set_tracking_uri("sqlite:///:memory:")
-        self.addCleanup(mlflow.set_tracking_uri, original_tracking_uri)
-        mlflow.tracing.disable()
-        self.addCleanup(mlflow.tracing.enable)
 
     def build(self, records):
         write_jsonl(self.path, records)
@@ -67,27 +60,12 @@ class BM25Tests(unittest.TestCase):
         self.assertEqual(retriever.search("ball", "en"), [])
         self.assertEqual(retriever.search("мяч", "ru"), [])
 
-    def test_stemming_matches_inflections_on_both_sides_and_preserves_numbers(self):
-        write_jsonl(
-            self.path,
-            [
-                {"chunk_id": "ru", "text": "игроками мячом не 12", "language": "ru"},
-                {"chunk_id": "en", "text": "players handling not 12", "language": "en"},
-            ],
+    def test_no_stemming_inflections_do_not_match(self):
+        retriever = self.build(
+            [{"chunk_id": "ru", "text": "игроками мячом не 12", "language": "ru"}]
         )
-        plain = BM25Retriever(self.path)
-        stemmed = BM25Retriever(self.path, stemming=True)
-        self.assertEqual(plain.search("игрок", "ru"), [])
-        self.assertEqual(plain.search("player", "en"), [])
-        self.assertEqual(stemmed.search("игрок", "ru")[0]["chunk_id"], "ru")
-        self.assertEqual(stemmed.search("player", "en")[0]["chunk_id"], "en")
-        self.assertEqual(stemmed._tokenize("не 12", "ru"), ["не", "12"])
-        self.assertEqual(stemmed._tokenize("not 12", "en"), ["not", "12"])
-        self.assertEqual(
-            stemmed.search("player player", "en"), stemmed.search("player", "en")
-        )
-        self.assertFalse(plain.manifest["stemming"])
-        self.assertEqual(stemmed.manifest["stemming"], "snowball")
+        self.assertEqual(retriever.search("игрок", "ru"), [])
+        self.assertEqual(retriever.search("12", "ru")[0]["chunk_id"], "ru")
 
     def test_invalid_inputs_and_duplicate_ids_are_rejected(self):
         record = {"chunk_id": "a", "text": "ball", "language": "en"}
