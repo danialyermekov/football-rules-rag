@@ -19,8 +19,6 @@ jobs:
       - name: Lint with ruff
         run: uvx ruff check src scripts tests
       - name: Run unit tests
-        env:
-          MLFLOW_DISABLE_TELEMETRY: "true"
         run: uv run --no-sync python -m unittest discover -s tests -v
       - name: Validate evaluation dataset
         run: uv run --no-sync python scripts/validate_dataset.py

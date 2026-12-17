@@ -21,30 +21,27 @@ class AskingTests(unittest.TestCase):
         self.stack.enter_context(patch.dict(os.environ, {"GEMINI_API_KEY": "test"}))
         self.stack.enter_context(patch("football_rules.app.service.load_dotenv"))
         self.stack.enter_context(
-            patch("football_rules.app.service.configure_tracking")
-        )
-        self.stack.enter_context(
             patch(
-                "football_rules.app.service.resolve_collection",
+                "football_rules.retrieval.pipeline.resolve_collection",
                 side_effect=lambda _db, col, _model: col or "resolved_collection",
             )
         )
-        self.embedder_loader = self.stack.enter_context(
-            patch("football_rules.app.service.load_embedder")
+        self.embedder_cls = self.stack.enter_context(
+            patch("football_rules.retrieval.pipeline.QwenEmbedder")
         )
-        self.embedder_loader.return_value.count_tokens.return_value = 2
+        self.embedder_cls.return_value.count_tokens.return_value = 2
         self.bm25_cls = self.stack.enter_context(
-            patch("football_rules.app.service.BM25Retriever")
+            patch("football_rules.retrieval.pipeline.BM25Retriever")
         )
         self.reranker_cls = self.stack.enter_context(
-            patch("football_rules.app.service.CrossEncoderReranker")
+            patch("football_rules.retrieval.pipeline.CrossEncoderReranker")
         )
         self.dense_cls = self.stack.enter_context(
-            patch("football_rules.app.service.DenseRetriever")
+            patch("football_rules.retrieval.pipeline.DenseRetriever")
         )
         self.dense = self.dense_cls.return_value
         self.hybrid_cls = self.stack.enter_context(
-            patch("football_rules.app.service.HybridRetriever")
+            patch("football_rules.retrieval.pipeline.HybridRetriever")
         )
         self.hybrid = self.hybrid_cls.return_value
         self.documents = [
@@ -89,7 +86,7 @@ class AskingTests(unittest.TestCase):
                     self.assertIsNone(kwargs["temperature"])
                 self.assertEqual(result["documents"], self.documents)
                 self.assertTrue(result["citations_valid"])
-                self.dense.close.assert_called()
+                self.hybrid.close.assert_called()
 
     def test_closes_database_on_retrieval_failure_and_does_not_call_api(self):
         self.hybrid.search.side_effect = RuntimeError("retrieval failed")
@@ -97,7 +94,7 @@ class AskingTests(unittest.TestCase):
             ask_question(
                 "Out?", "en", "gemini-2.5-flash-lite", Path("db"), "collection"
             )
-        self.dense.close.assert_called_once()
+        self.hybrid.close.assert_called_once()
         self.client.assert_not_called()
 
     def test_cli_passes_question_language_model_and_returns_json(self):
@@ -174,7 +171,9 @@ class AskingTests(unittest.TestCase):
             ):
                 main()
             rendered = output.getvalue()
-            self.assertIn("[1] ifab-en:10 (printed_page=8, chunk_id=a) [cited]", rendered)
+            self.assertIn(
+                "[1] ifab-en:10 (printed_page=8, chunk_id=a) [cited]", rendered
+            )
             self.assertIn("The whole ball must cross the line.", rendered)
             with save_file.open(encoding="utf-8") as handle:
                 lines = handle.read().splitlines()
@@ -183,7 +182,9 @@ class AskingTests(unittest.TestCase):
             self.assertEqual(saved["question"], "Out?")
             self.assertEqual(saved["documents"], self.documents)
             self.assertIn("The whole ball must cross the line.", saved["context"])
-            self.assertEqual(saved["settings"]["embedding"], "qwen3-0.6b")
+            self.assertEqual(
+                saved["settings"]["embedding"], "Qwen/Qwen3-Embedding-0.6B"
+            )
 
     def test_chat_cli_loads_index_once_and_handles_sources_save_and_switches(self):
         with TemporaryDirectory() as tmp:
@@ -219,11 +220,11 @@ class AskingTests(unittest.TestCase):
             ):
                 main()
 
-            self.embedder_loader.assert_called_once_with("qwen3-0.6b", device="auto")
+            self.embedder_cls.assert_called_once_with(device="auto")
             self.bm25_cls.assert_called_once()
             self.dense_cls.assert_called_once()
             self.hybrid_cls.assert_called_once()
-            self.dense.close.assert_called_once()
+            self.hybrid.close.assert_called_once()
             self.assertEqual(self.generate.call_count, 2)
 
             first_call, second_call = self.generate.call_args_list
@@ -234,7 +235,9 @@ class AskingTests(unittest.TestCase):
 
             rendered = output.getvalue()
             self.assertIn("No answer yet. Ask a question first.", rendered)
-            self.assertIn("[1] ifab-en:10 (printed_page=8, chunk_id=a) [cited]", rendered)
+            self.assertIn(
+                "[1] ifab-en:10 (printed_page=8, chunk_id=a) [cited]", rendered
+            )
             self.assertIn(f"Saved last answer to {save_file}", rendered)
 
             with save_file.open(encoding="utf-8") as handle:
@@ -272,8 +275,8 @@ class AskingTests(unittest.TestCase):
         ):
             main()
 
-        self.embedder_loader.assert_called_once_with("qwen3-0.6b", device="auto")
-        self.dense.close.assert_called_once()
+        self.embedder_cls.assert_called_once_with(device="auto")
+        self.hybrid.close.assert_called_once()
         rendered = output.getvalue()
         self.assertIn("Error: temporary API timeout", rendered)
         self.assertIn("Recovered.", rendered)
@@ -283,9 +286,7 @@ class AskingTests(unittest.TestCase):
         result = ask_question(
             "Out?", "en", "gemini-2.5-flash-lite", Path("db"), rerank=True
         )
-        self.reranker_cls.assert_called_once_with(
-            device="auto", model_name="qwen3-0.6b"
-        )
+        self.reranker_cls.assert_called_once_with(device="auto")
         self.reranker_cls.return_value.rerank.assert_called_once_with(
             "Out?", self.documents
         )

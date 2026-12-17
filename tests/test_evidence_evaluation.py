@@ -148,25 +148,19 @@ class ContextPackingTests(unittest.TestCase):
             pack_context([chunk], 0, len)
 
 
-CLEANED_PAGES = Path(__file__).resolve().parents[1] / "data/processed/cleaned-pages.jsonl"
-
-
-class EvaluationDatasetTests(unittest.TestCase):
-    @unittest.skipUnless(CLEANED_PAGES.exists(), "Local cleaned corpus is unavailable")
-    def test_v2_gold_does_not_depend_on_chunk_ids(self):
-        script = Path(__file__).resolve().parents[1] / "scripts/evaluate_retrieval.py"
-        namespace = runpy.run_path(str(script))
-        records = namespace["evaluation_records"](
-            Path("nonexistent-chunks.jsonl"), "v2"
-        )
+class EvaluationRecordTests(unittest.TestCase):
+    def test_dev_gold_is_defined_by_source_spans_not_chunk_ids(self):
+        script = Path(__file__).resolve().parents[1] / "scripts/evaluate.py"
+        records = runpy.run_path(str(script))["evaluation_records"]("dev")
         self.assertEqual(len(records), 142)
-        self.assertEqual(
-            len({row["expectations"]["scenario_id"] for row in records}), 71
-        )
+        self.assertEqual(len({row["scenario_id"] for row in records}), 71)
 
         for row in records:
-            self.assertNotIn("relevant_chunk_ids", row["expectations"])
-            self.assertTrue(row["expectations"]["required_evidence"])
+            self.assertTrue(row["required_evidence"])
+            for unit in row["required_evidence"]:
+                for locator in unit["locators"]:
+                    self.assertIn("char_start", locator)
+                    self.assertNotIn("chunk_id", locator)
 
 
 if __name__ == "__main__":

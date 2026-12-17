@@ -1,13 +1,8 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
 
-import mlflow
-
-from football_rules.evaluation.ranking import ranking_metrics, relevant_chunks
 from football_rules.io import write_jsonl
-from football_rules.retrieval.embeddings import BGEEmbedder
 from football_rules.retrieval.store import (
     DenseRetriever,
     index_chunks,
@@ -47,17 +42,12 @@ class RetrievalTests(unittest.TestCase):
         self.chunks = self.root / "chunks.jsonl"
         self.database = self.root / "qdrant"
         self.embedder = FixtureEmbedder()
-        original_tracking_uri = mlflow.get_tracking_uri()
-        mlflow.set_tracking_uri("sqlite:///:memory:")
-        self.addCleanup(mlflow.set_tracking_uri, original_tracking_uri)
         self.records = [
             {"chunk_id": "a", "text": "ball", "language": "en", "pdf_page": 1},
             {"chunk_id": "b", "text": "мяч", "language": "ru", "pdf_page": 2},
             {"chunk_id": "c", "text": "referee", "language": "en", "pdf_page": 3},
         ]
         write_jsonl(self.chunks, self.records)
-        mlflow.tracing.disable()
-        self.addCleanup(mlflow.tracing.enable)
 
     def test_persistent_index_language_filter_and_idempotent_reuse(self):
         report = index_chunks(self.chunks, self.database, self.embedder)
@@ -152,91 +142,7 @@ class RetrievalTests(unittest.TestCase):
                 validate_vectors(vectors, 1, 2)
 
 
-class EmbeddingTests(unittest.TestCase):
-    def test_missing_model_is_rejected_before_loading_weights(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory)
-            with self.assertRaisesRegex(ValueError, "Download"):
-                BGEEmbedder(path)
-            (path / "config.json").write_text("{}", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "pinned revision"):
-                BGEEmbedder(path)
-
-    def test_empty_input_and_token_truncation_are_rejected(self):
-        embedder = BGEEmbedder.__new__(BGEEmbedder)
-        embedder.model = MagicMock()
-        embedder.model.max_seq_length = 4
-        embedder.max_tokens = 4
-        embedder.batch_size = 4
-
-        for texts in [[], [" "]]:
-            with self.assertRaises(ValueError):
-                embedder.encode(texts)
-
-        embedder.model.tokenizer.return_value = {"input_ids": [[1, 2, 3, 4, 5]]}
-        with self.assertRaisesRegex(ValueError, "token limit"):
-            embedder.encode(["a very long input"])
-        embedder.model.encode.assert_not_called()
-
-        embedder.model.tokenizer.return_value = {"input_ids": [[1, 2]]}
-        embedder.model.encode.return_value.tolist.return_value = [[1.0, 0.0]]
-        self.assertEqual(embedder.encode(["ball"]), [[1.0, 0.0]])
-
-
-class RankingMetricTests(unittest.TestCase):
-    def test_known_ranking_values(self):
-        metrics = ranking_metrics(["irrelevant", "a", "b"], ["a", "b"], 3)
-        self.assertEqual(metrics["recall"], 1)
-        self.assertAlmostEqual(metrics["precision"], 2 / 3)
-        self.assertEqual(metrics["mrr"], 0.5)
-        self.assertAlmostEqual(metrics["ndcg"], 0.6934264036)
-        self.assertEqual(ranking_metrics(["a"], [], 5)["recall"], 0)
-        self.assertEqual(ranking_metrics([], ["a"], 5)["ndcg"], 0)
-
-        for retrieved, k in [(["a", "a"], 5), (["a"], 0)]:
-            with self.assertRaises(ValueError):
-                ranking_metrics(retrieved, ["a"], k)
-
-    def test_qrels_require_sufficient_source_coverage_and_exact_document(self):
-        pages = {
-            ("doc", 1): {
-                "text": "12345 abcde",
-                "removed_spans": [{"start": 0, "end": 5}],
-            }
-        }
-        locators = [
-            {"document_id": "doc", "pdf_page": 1, "char_start": 0, "char_end": 11}
-        ]
-        chunks = [
-            {
-                "chunk_id": "enough",
-                "document_id": "doc",
-                "pdf_page": 1,
-                "source_spans": [{"start": 6, "end": 10}],
-            },
-            {
-                "chunk_id": "partial",
-                "document_id": "doc",
-                "pdf_page": 1,
-                "source_spans": [{"start": 6, "end": 9}],
-            },
-            {
-                "chunk_id": "other",
-                "document_id": "another",
-                "pdf_page": 1,
-                "source_spans": [{"start": 6, "end": 11}],
-            },
-        ]
-        self.assertEqual(relevant_chunks(chunks, locators, pages), ["enough"])
-        with self.assertRaises(ValueError):
-            relevant_chunks(chunks, [], pages)
-        with self.assertRaises(ValueError):
-            relevant_chunks(chunks, locators, pages, 0)
-
-        locators[0]["char_end"] = 5
-        with self.assertRaisesRegex(ValueError, "no retained"):
-            relevant_chunks(chunks, locators, pages)
-
+class CollectionTests(unittest.TestCase):
     def test_resolve_collection_discovers_matching_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             db = Path(directory)

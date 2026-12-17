@@ -1,25 +1,20 @@
-"""Equal-weight RRF over dense and lexical retrievers."""
+"""Equal-weight Reciprocal Rank Fusion (RRF60) over dense and BM25 retrievers."""
 
 from typing import Any
-
-import mlflow
 
 from football_rules.retrieval.bm25 import BM25Retriever
 from football_rules.retrieval.store import DenseRetriever
 
+RRF_RANK_CONSTANT = 60
+
 
 def reciprocal_rank_fusion(
-    dense: list[dict[str, Any]],
-    bm25: list[dict[str, Any]],
-    *,
-    lexical_name: str = "bm25",
-    dense_name: str = "dense",
+    dense: list[dict[str, Any]], bm25: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    if not dense_name or not lexical_name or dense_name == lexical_name:
-        raise ValueError("RRF branches require distinct nonempty names")
+    """Fuse two ranked lists; keep per-branch ranks and scores for diagnostics."""
     combined: dict[str, dict[str, Any]] = {}
 
-    for name, documents in ((dense_name, dense), (lexical_name, bm25)):
+    for name, documents in (("dense", dense), ("bm25", bm25)):
         seen = set()
 
         for rank, document in enumerate(documents, start=1):
@@ -29,17 +24,11 @@ def reciprocal_rank_fusion(
                 raise ValueError("Each RRF input must contain unique chunk IDs")
 
             seen.add(identity)
-
-            if identity not in combined:
-                combined[identity] = {
-                    **document,
-                    "score": 0.0,
-                    "branch_ranks": {},
-                    "branch_scores": {},
-                }
-
-            hit = combined[identity]
-            hit["score"] += 1 / (60 + rank)
+            hit = combined.setdefault(
+                identity,
+                {**document, "score": 0.0, "branch_ranks": {}, "branch_scores": {}},
+            )
+            hit["score"] += 1 / (RRF_RANK_CONSTANT + rank)
             hit["branch_ranks"][name] = rank
             hit["branch_scores"][name] = document["score"]
 
@@ -47,7 +36,7 @@ def reciprocal_rank_fusion(
 
 
 class HybridRetriever:
-    """Own the dense client and return the complete fused union for diagnostics."""
+    """Own the dense client and return the complete fused union of both branches."""
 
     def __init__(self, dense: DenseRetriever, bm25: BM25Retriever) -> None:
         if dense.manifest["chunks_sha256"] != bm25.manifest["chunks_sha256"]:
@@ -56,44 +45,14 @@ class HybridRetriever:
 
         self.dense = dense
         self.bm25 = bm25
-        self.lexical_name = bm25.manifest["strategy"]
-        self.manifest = {
-            **dense.manifest,
-            "strategy": "hybrid",
-            self.lexical_name: bm25.manifest,
-            "fusion": {
-                "method": "RRF",
-                "rank_constant": 60,
-                "rank_origin": 1,
-                "weights": "equal",
-                "deduplication": "chunk_id",
-                "tie_break": "chunk_id_ascending",
-            },
-        }
 
     def close(self) -> None:
         self.dense.close()
 
-    @mlflow.trace(name="hybrid_search", span_type="RETRIEVER")
     def search(
         self, query: str, language: str, branch_depth: int = 50
     ) -> list[dict[str, Any]]:
-        dense_hits = self.dense.search(query, language, branch_depth)
-        bm25_hits = self.bm25.search(query, language, branch_depth)
-
-        with mlflow.start_span(
-            name="reciprocal_rank_fusion", span_type="CHAIN"
-        ) as span:
-            span.set_inputs(
-                {
-                    "dense_ids": [hit["chunk_id"] for hit in dense_hits],
-                    f"{self.lexical_name}_ids": [hit["chunk_id"] for hit in bm25_hits],
-                    "rank_constant": 60,
-                }
-            )
-            fused = reciprocal_rank_fusion(
-                dense_hits, bm25_hits, lexical_name=self.lexical_name
-            )
-            span.set_outputs(fused)
-
-        return fused
+        return reciprocal_rank_fusion(
+            self.dense.search(query, language, branch_depth),
+            self.bm25.search(query, language, branch_depth),
+        )

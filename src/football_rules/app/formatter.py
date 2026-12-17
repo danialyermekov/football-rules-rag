@@ -7,21 +7,34 @@ from typing import Any
 
 from football_rules.config import DEFAULT_SAVE_PATH
 
+_STATUS_LABELS = {
+    "answered": "answered",
+    "needs_clarification": "needs clarification: the episode is missing facts",
+    "insufficient_context": "insufficient context: the retrieved rules do not settle it",
+}
+
+
+def _describe_citation(citation: str, documents: list[dict[str, Any]]) -> str:
+    """Render document:pdf_page with the printed page number when it is known."""
+    for document in documents:
+        if f"{document['document_id']}:{document['pdf_page']}" == citation:
+            printed = document.get("printed_page")
+            return f"{citation} (printed p. {printed})" if printed else citation
+    return citation
+
 
 def format_answer(report: dict[str, Any], default_model: str = "") -> str:
     """Format an answer report for terminal display."""
     model_name = (
         report.get("model_version") or report.get("requested_model") or default_model
     )
-    lines = [
-        report["answer"],
-        "",
-        f"Status: {report['status']}",
-        f"Model: {model_name}",
-    ]
+    status = _STATUS_LABELS.get(report["status"], report["status"])
+    lines = [report["answer"], "", f"Status: {status}", f"Model: {model_name}"]
 
     if report["citations"]:
-        lines.append("Sources (document:PDF page): " + ", ".join(report["citations"]))
+        documents = report.get("documents") or []
+        cited = [_describe_citation(c, documents) for c in report["citations"]]
+        lines.append("Sources (document:PDF page): " + ", ".join(cited))
 
     if not report["citations_valid"] and (
         report["citations"] or report["status"] == "answered"
@@ -48,7 +61,9 @@ def format_sources(report: dict[str, Any]) -> str:
         printed = doc.get("printed_page", "?")
         chunk_id = doc.get("chunk_id", "?")
         marker = " [cited]" if ref in cited else ""
-        header = f"[{index}] {ref} (printed_page={printed}, chunk_id={chunk_id}){marker}"
+        header = (
+            f"[{index}] {ref} (printed_page={printed}, chunk_id={chunk_id}){marker}"
+        )
         blocks.append(f"{header}\n{doc['text']}")
 
     return "\n\n".join(blocks)

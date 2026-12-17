@@ -11,18 +11,17 @@ from football_rules.config import (
     DEFAULT_CLEANED_PAGES_PATH,
     DEFAULT_DEVICE,
     DEFAULT_GENERATION_MODEL,
-    DEFAULT_INDEX_EMBEDDING,
+    DEFAULT_HISTORY_PATH,
     DEFAULT_LANGUAGE,
     DEFAULT_MANIFEST_PATH,
     DEFAULT_PAGES_PATH,
     DEFAULT_QDRANT_PATH,
     DEFAULT_SAVE_PATH,
+    DEVICE_CHOICES,
+    LANGUAGE_CHOICES,
     SUPPORTED_LANGUAGES,
     SUPPORTED_MODELS,
 )
-
-EMBEDDING_CHOICES = ["bge-m3", "qwen3-0.6b", "multilingual-e5-large"]
-DEVICE_CHOICES = ["auto", "cpu", "cuda"]
 
 
 def _add_ingestion_commands(commands: argparse._SubParsersAction) -> None:
@@ -53,24 +52,16 @@ def _add_retrieval_commands(commands: argparse._SubParsersAction) -> None:
     )
     indexing.add_argument("--input", type=Path, default=DEFAULT_CHUNKS_PATH)
     indexing.add_argument("--database", type=Path, default=DEFAULT_QDRANT_PATH)
-    indexing.add_argument(
-        "--embedding", choices=EMBEDDING_CHOICES, default=DEFAULT_INDEX_EMBEDDING
-    )
     indexing.add_argument("--device", choices=DEVICE_CHOICES, default=DEFAULT_DEVICE)
 
     searching = commands.add_parser(
-        "search", help="Retrieve chunks using local embeddings and Qdrant"
+        "search", help="Debug: dense-only Qdrant search without Gemini"
     )
     searching.add_argument("query")
-    searching.add_argument(
-        "--language", choices=list(SUPPORTED_LANGUAGES), required=True
-    )
-    searching.add_argument("--collection", required=True)
+    searching.add_argument("--language", choices=SUPPORTED_LANGUAGES, required=True)
+    searching.add_argument("--collection", default=None)
     searching.add_argument("--database", type=Path, default=DEFAULT_QDRANT_PATH)
     searching.add_argument("--k", type=int, default=5)
-    searching.add_argument(
-        "--embedding", choices=EMBEDDING_CHOICES, default=DEFAULT_INDEX_EMBEDDING
-    )
     searching.add_argument("--device", choices=DEVICE_CHOICES, default=DEFAULT_DEVICE)
 
 
@@ -80,10 +71,10 @@ def _add_qa_commands(commands: argparse._SubParsersAction) -> None:
     )
     asking.add_argument("query")
     asking.add_argument(
-        "--language", choices=list(SUPPORTED_LANGUAGES), default=DEFAULT_LANGUAGE
+        "--language", choices=LANGUAGE_CHOICES, default=DEFAULT_LANGUAGE
     )
     asking.add_argument(
-        "--model", choices=list(SUPPORTED_MODELS), default=DEFAULT_GENERATION_MODEL
+        "--model", choices=SUPPORTED_MODELS, default=DEFAULT_GENERATION_MODEL
     )
     asking.add_argument("--database", type=Path, default=DEFAULT_QDRANT_PATH)
     asking.add_argument("--collection", default=None)
@@ -107,13 +98,13 @@ def _add_qa_commands(commands: argparse._SubParsersAction) -> None:
     )
 
     chatting = commands.add_parser(
-        "chat", help="Interactive question-answering loop that loads the index once"
+        "chat", help="Interactive chat (default when no command is given)"
     )
     chatting.add_argument(
-        "--language", choices=list(SUPPORTED_LANGUAGES), default=DEFAULT_LANGUAGE
+        "--language", choices=LANGUAGE_CHOICES, default=DEFAULT_LANGUAGE
     )
     chatting.add_argument(
-        "--model", choices=list(SUPPORTED_MODELS), default=DEFAULT_GENERATION_MODEL
+        "--model", choices=SUPPORTED_MODELS, default=DEFAULT_GENERATION_MODEL
     )
     chatting.add_argument("--database", type=Path, default=DEFAULT_QDRANT_PATH)
     chatting.add_argument("--collection", default=None)
@@ -132,8 +123,10 @@ def _add_qa_commands(commands: argparse._SubParsersAction) -> None:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Football Rules RAG tools")
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser = argparse.ArgumentParser(
+        description="Football Rules RAG. Run without a command to start the chat."
+    )
+    commands = parser.add_subparsers(dest="command")
 
     _add_ingestion_commands(commands)
     _add_retrieval_commands(commands)
@@ -179,6 +172,7 @@ def _run_ask(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
 def _run_chat(args: argparse.Namespace) -> None:
     from football_rules.app import AskSession, chat_loop
 
+    print("Loading the index and embedding model...", flush=True)
     with AskSession(
         args.database, args.collection, rerank=args.rerank, device=args.device
     ) as session:
@@ -187,6 +181,7 @@ def _run_chat(args: argparse.Namespace) -> None:
             language=args.language,
             model=args.model,
             save_path=args.save_path,
+            history_path=DEFAULT_HISTORY_PATH,
         )
 
 
@@ -208,17 +203,20 @@ def _run_pipeline_command(args: argparse.Namespace) -> dict[str, object]:
         return chunk_corpus(args.input, args.output, config)
 
     if args.command == "index":
-        from football_rules.retrieval import index_chunks, load_embedder
+        from football_rules.retrieval import QwenEmbedder, index_chunks
 
-        embedder = load_embedder(args.embedding, device=args.device)
-        return index_chunks(args.input, args.database, embedder)
+        return index_chunks(args.input, args.database, QwenEmbedder(device=args.device))
 
-    from football_rules.evaluation import configure_tracking
-    from football_rules.retrieval import DenseRetriever, load_embedder
+    from football_rules.retrieval import (
+        DenseRetriever,
+        QwenEmbedder,
+        resolve_collection,
+    )
+    from football_rules.retrieval.embeddings import MODEL_ID
 
-    configure_tracking()
-    embedder = load_embedder(args.embedding, device=args.device)
-    retriever = DenseRetriever(args.database, args.collection, embedder)
+    collection = resolve_collection(args.database, args.collection, MODEL_ID)
+    embedder = QwenEmbedder(device=args.device)
+    retriever = DenseRetriever(args.database, collection, embedder)
 
     try:
         return {"documents": retriever.search(args.query, args.language, args.k)}
@@ -226,18 +224,25 @@ def _run_pipeline_command(args: argparse.Namespace) -> dict[str, object]:
         retriever.close()
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """CLI entrypoint for ingestion, indexing, search, and QA."""
     parser = _build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    if args.command == "ask":
-        _run_ask(args, parser)
-        return
+    if args.command is None:
+        args = parser.parse_args(["chat"])
 
-    if args.command == "chat":
-        _run_chat(args)
-        return
+    try:
+        if args.command == "ask":
+            _run_ask(args, parser)
+            return
+
+        if args.command == "chat":
+            _run_chat(args)
+            return
+    except ValueError as exc:
+        # Setup problems (no API key, no index, missing model files) need no traceback.
+        parser.exit(1, f"Error: {exc}\n")
 
     report = _run_pipeline_command(args)
     print(json.dumps(report, ensure_ascii=False, indent=2))

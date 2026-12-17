@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
-import mlflow
 from qdrant_client import QdrantClient, models
 
 from football_rules.retrieval.embeddings import Embedder
@@ -187,17 +186,13 @@ class DenseRetriever:
     def close(self) -> None:
         self.client.close()
 
-    @mlflow.trace(span_type="RETRIEVER")
     def search(self, query: str, language: str, k: int = 5) -> list[dict[str, Any]]:
         if not query.strip() or language not in {"en", "ru"} or k <= 0:
             raise ValueError("Provide a nonempty query, language en/ru and positive k")
 
-        with mlflow.start_span(name="query_embedding", span_type="EMBEDDING") as span:
-            span.set_inputs({"texts": [query]})
-            vectors = self.embedder.encode_queries([query])
-            validate_vectors(vectors, 1, self.embedder.dimension)
-            vector = vectors[0]
-            span.set_outputs({"vector": vector})
+        vectors = self.embedder.encode_queries([query])
+        validate_vectors(vectors, 1, self.embedder.dimension)
+        vector = vectors[0]
         hits = self.client.query_points(
             self.collection,
             query=vector,

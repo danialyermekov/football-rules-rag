@@ -3,8 +3,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-import mlflow
-
 from football_rules.io import write_jsonl
 from football_rules.retrieval.bm25 import BM25Retriever
 from football_rules.retrieval.hybrid import HybridRetriever, reciprocal_rank_fusion
@@ -16,13 +14,6 @@ def hit(identity, score=1.0):
 
 
 class HybridTests(unittest.TestCase):
-    def setUp(self):
-        original_tracking_uri = mlflow.get_tracking_uri()
-        mlflow.set_tracking_uri("sqlite:///:memory:")
-        self.addCleanup(mlflow.set_tracking_uri, original_tracking_uri)
-        mlflow.tracing.disable()
-        self.addCleanup(mlflow.tracing.enable)
-
     def test_rank_formula_union_provenance_and_no_input_mutation(self):
         dense = [hit("a", 0.9), hit("b", 0.8)]
         lexical = [hit("c", 100), hit("b", 20)]
@@ -52,28 +43,6 @@ class HybridTests(unittest.TestCase):
         for dense, lexical in [([hit("a"), hit("a")], []), ([], [hit("b"), hit("b")])]:
             with self.assertRaises(ValueError):
                 reciprocal_rank_fusion(dense, lexical)
-
-    def test_sparse_branch_has_accurate_provenance_and_same_rrf_formula(self):
-        fused = reciprocal_rank_fusion(
-            [hit("a")], [hit("a", 3.0)], lexical_name="bge_m3_sparse"
-        )
-        self.assertEqual(fused[0]["branch_ranks"], {"dense": 1, "bge_m3_sparse": 1})
-        self.assertEqual(
-            fused[0]["branch_scores"], {"dense": 1.0, "bge_m3_sparse": 3.0}
-        )
-        self.assertAlmostEqual(fused[0]["score"], 2 / 61)
-        with self.assertRaises(ValueError):
-            reciprocal_rank_fusion([], [], lexical_name="dense")
-
-    def test_original_and_rewritten_query_ranks_use_distinct_provenance(self):
-        fused = reciprocal_rank_fusion(
-            [hit("a"), hit("b")],
-            [hit("b"), hit("c")],
-            dense_name="original",
-            lexical_name="rewritten",
-        )
-        self.assertEqual([row["chunk_id"] for row in fused], ["b", "a", "c"])
-        self.assertEqual(fused[0]["branch_ranks"], {"original": 2, "rewritten": 1})
 
     def test_mismatched_corpus_is_rejected_and_client_closed(self):
         dense = Mock(spec=DenseRetriever)
