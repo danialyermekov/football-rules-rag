@@ -16,7 +16,7 @@ PDF (IFAB EN + РФС RU)
        (Qdrant Local)               (in-memory)
               └─────────────┬─────────────┘
                             ▼
-            Reciprocal Rank Fusion (RRF60, по 50 кандидатов)
+            RRF60 по корпусу языка + добавка чанкам того же правила
                             │
                             ▼  (опционально, /rerank)
                    Qwen3-Reranker-0.6B
