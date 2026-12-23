@@ -32,7 +32,7 @@ Dense: Qwen3-Embedding-0.6B -> Qdrant   Lexical: BM25 Okapi (k1=1.2, b=0.75)
                      │
                      ▼
             [retrieval/context.py]
-            pack_context: сборка целых чанков в бюджет 2048 токенов (токенизатор Qwen)
+            pack_context: сборка целых чанков в бюджет 2800 токенов (токенизатор Qwen)
                      │
                      ▼
             [generation/gemini.py]

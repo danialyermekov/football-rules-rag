@@ -1,7 +1,7 @@
 """Measure retrieval quality (Complete Evidence Rate) of the production pipeline.
 
 Runs the same RetrievalPipeline as `football-rules ask/chat` (Qwen3 + BM25 + RRF60,
-optionally the reranker, 2048-token context packing) over the RU/EN evaluation
+optionally the reranker, 2800-token context packing) over the RU/EN evaluation
 questions and checks whether the packed context contains the gold evidence spans.
 No Gemini calls are made, so no API key is needed.
 

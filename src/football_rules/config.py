@@ -18,7 +18,7 @@ DEVICE_CHOICES = ("auto", "cpu", "cuda")
 
 # Each retrieval branch returns this many candidates before RRF fusion.
 DEFAULT_CANDIDATE_DEPTH = 50
-DEFAULT_CONTEXT_BUDGET = 2048
+DEFAULT_CONTEXT_BUDGET = 2800
 
 SUPPORTED_LANGUAGES = ("ru", "en")
 # "auto" picks ru/en from the question's alphabet.
