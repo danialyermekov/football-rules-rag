@@ -84,6 +84,15 @@ Sources (document:PDF page): ifab-2026-27-ru:103 (printed p. 101)
 
 `Ctrl+C` во время генерации отменяет только текущий вопрос, `Ctrl+D` выходит. На Linux/macOS работают стрелки и история ввода между сессиями (`tmp/chat-history`).
 
+Более точные эмбеддинги `Qwen3-Embedding-4B` (4-bit, нужна CUDA с 6 ГБ, загрузка около 8 ГБ; индекс строится отдельно):
+
+```bash
+uv sync --extra cuda --extra embedding-4b
+uv run --no-sync python scripts/setup_data.py --embedding-4b
+uv run --no-sync football-rules index --embedding 4b
+uv run --no-sync football-rules chat --embedding 4b
+```
+
 Параметры запуска: `football-rules chat --rerank --model gemini-3.8-flash --language en --device cpu`.
 
 ## Один вопрос
