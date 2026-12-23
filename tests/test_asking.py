@@ -12,6 +12,7 @@ from google.genai import types
 
 from football_rules import main
 from football_rules.app.service import ask_question
+from football_rules.config import DEFAULT_BRANCH_DEPTH
 
 
 class AskingTests(unittest.TestCase):
@@ -75,7 +76,9 @@ class AskingTests(unittest.TestCase):
         ]:
             with self.subTest(model=model):
                 result = ask_question("Out?", "en", model, Path("db"), "collection")
-                self.hybrid.search.assert_called_with("Out?", "en", 50)
+                self.hybrid.search.assert_called_with(
+                    "Out?", "en", DEFAULT_BRANCH_DEPTH
+                )
                 args, kwargs = self.generate.call_args
                 self.assertIn("The whole ball must cross the line.", args[3])
                 self.assertEqual(kwargs["model"], model)

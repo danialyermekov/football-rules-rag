@@ -60,11 +60,15 @@ class BM25Tests(unittest.TestCase):
         self.assertEqual(retriever.search("ball", "en"), [])
         self.assertEqual(retriever.search("мяч", "ru"), [])
 
-    def test_no_stemming_inflections_do_not_match(self):
+    def test_russian_inflections_match_by_prefix_and_english_do_not(self):
         retriever = self.build(
-            [{"chunk_id": "ru", "text": "игроками мячом не 12", "language": "ru"}]
+            [
+                {"chunk_id": "ru", "text": "игроками мячом не 12", "language": "ru"},
+                {"chunk_id": "en", "text": "players", "language": "en"},
+            ]
         )
-        self.assertEqual(retriever.search("игрок", "ru"), [])
+        self.assertEqual(retriever.search("игрок", "ru")[0]["chunk_id"], "ru")
+        self.assertEqual(retriever.search("player", "en"), [])
         self.assertEqual(retriever.search("12", "ru")[0]["chunk_id"], "ru")
 
     def test_invalid_inputs_and_duplicate_ids_are_rejected(self):

@@ -1,5 +1,6 @@
 """Central configuration defaults for the Football Rules RAG pipeline."""
 
+from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_MANIFEST_PATH = Path("docs/source-manifest.json")
@@ -12,15 +13,37 @@ DEFAULT_HISTORY_PATH = Path("tmp/chat-history")
 
 DEFAULT_CHUNK_SIZE = 1000
 DEFAULT_CHUNK_OVERLAP = 150
+DEFAULT_CHUNK_STRATEGY = "structured"
+CHUNK_STRATEGIES = ("structured", "recursive")
 
 DEFAULT_DEVICE = "auto"
 DEVICE_CHOICES = ("auto", "cpu", "cuda")
 
-# Each retrieval branch returns this many candidates before RRF fusion.
-DEFAULT_CANDIDATE_DEPTH = 50
+# Each branch ranks the whole language corpus (~420 chunks) so that the same-Law boost
+# can lift chunks neither branch found; only the best fused ones go further.
+DEFAULT_BRANCH_DEPTH = 1000
+DEFAULT_CANDIDATE_DEPTH = 80
 DEFAULT_CONTEXT_BUDGET = 2800
 
 SUPPORTED_LANGUAGES = ("ru", "en")
+
+
+@dataclass(frozen=True)
+class RetrievalProfile:
+    """Per-language search settings, tuned on dev (docs/experiments/cer-improvement.md)."""
+
+    # BM25 compares word prefixes of this length; 0 keeps full words.
+    bm25_prefix: int
+    # Share of the top hits' score given to every chunk of the same Law.
+    law_boost: float
+    # Multiplier for chapters outside Laws 1-17, which mostly repeat the rules.
+    other_chapter_weight: float = 0.8
+
+
+RETRIEVAL_PROFILES = {
+    "ru": RetrievalProfile(bm25_prefix=5, law_boost=0.4),
+    "en": RetrievalProfile(bm25_prefix=0, law_boost=0.4),
+}
 # "auto" picks ru/en from the question's alphabet.
 LANGUAGE_CHOICES = ("auto", *SUPPORTED_LANGUAGES)
 DEFAULT_LANGUAGE = "auto"

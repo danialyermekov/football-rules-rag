@@ -5,8 +5,10 @@ import json
 from pathlib import Path
 
 from football_rules.config import (
+    CHUNK_STRATEGIES,
     DEFAULT_CHUNK_OVERLAP,
     DEFAULT_CHUNK_SIZE,
+    DEFAULT_CHUNK_STRATEGY,
     DEFAULT_CHUNKS_PATH,
     DEFAULT_CLEANED_PAGES_PATH,
     DEFAULT_DEVICE,
@@ -44,6 +46,9 @@ def _add_ingestion_commands(commands: argparse._SubParsersAction) -> None:
     chunking.add_argument("--output", type=Path, default=DEFAULT_CHUNKS_PATH)
     chunking.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE)
     chunking.add_argument("--chunk-overlap", type=int, default=DEFAULT_CHUNK_OVERLAP)
+    chunking.add_argument(
+        "--strategy", choices=CHUNK_STRATEGIES, default=DEFAULT_CHUNK_STRATEGY
+    )
 
 
 def _add_retrieval_commands(commands: argparse._SubParsersAction) -> None:
@@ -199,7 +204,7 @@ def _run_pipeline_command(args: argparse.Namespace) -> dict[str, object]:
     if args.command == "chunk":
         from football_rules.ingestion import ChunkConfig, chunk_corpus
 
-        config = ChunkConfig(args.chunk_size, args.chunk_overlap)
+        config = ChunkConfig(args.chunk_size, args.chunk_overlap, args.strategy)
         return chunk_corpus(args.input, args.output, config)
 
     if args.command == "index":

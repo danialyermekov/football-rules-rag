@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from football_rules.config import (
+    DEFAULT_BRANCH_DEPTH,
     DEFAULT_CANDIDATE_DEPTH,
     DEFAULT_CHUNKS_PATH,
     DEFAULT_CONTEXT_BUDGET,
@@ -61,7 +62,9 @@ class RetrievalPipeline:
 
     def retrieve(self, query: str, language: str) -> dict[str, Any]:
         """Return the packed context: documents, rendered text and token count."""
-        documents = self.retriever.search(query, language, DEFAULT_CANDIDATE_DEPTH)
+        documents = self.retriever.search(query, language, DEFAULT_BRANCH_DEPTH)[
+            :DEFAULT_CANDIDATE_DEPTH
+        ]
 
         if self.reranker is not None:
             documents = self.reranker.rerank(query, documents)

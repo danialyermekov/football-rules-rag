@@ -82,8 +82,16 @@ def with_heading_text(chunks):
     return [{**c, "body": c["text"], "text": full_text(c)} for c in chunks]
 
 
-def pools(corpus, heading_weight=0.0, stem=0, depth=50, embed=full_text, weights=None,
-          records=RECORDS, embedder=EMB):
+def pools(
+    corpus,
+    heading_weight=0.0,
+    stem=0,
+    depth=50,
+    embed=full_text,
+    weights=None,
+    records=RECORDS,
+    embedder=EMB,
+):
     """{(scenario, lang): ranked chunk indices} for dense, bm25 and their RRF."""
     Q = queries(records, embedder)
     out = {}
@@ -94,7 +102,11 @@ def pools(corpus, heading_weight=0.0, stem=0, depth=50, embed=full_text, weights
             if r["language"] == l:
                 d = ranked(V @ q, depth)
                 s = ranked(B.scores(r["question"]), depth, True)
-                out[r["scenario_id"], l] = {"dense": d, "bm25": s, "rrf": fuse([d, s], weights)}
+                out[r["scenario_id"], l] = {
+                    "dense": d,
+                    "bm25": s,
+                    "rrf": fuse([d, s], weights),
+                }
     return out
 
 

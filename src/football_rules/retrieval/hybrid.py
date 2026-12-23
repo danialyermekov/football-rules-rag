@@ -1,11 +1,15 @@
-"""Equal-weight Reciprocal Rank Fusion (RRF60) over dense and BM25 retrievers."""
+"""Equal-weight RRF60 over dense and BM25, then a same-Law boost of the fused scores."""
 
+from collections import defaultdict
 from typing import Any
 
+from football_rules.config import RETRIEVAL_PROFILES, RetrievalProfile
 from football_rules.retrieval.bm25 import BM25Retriever
 from football_rules.retrieval.store import DenseRetriever
 
 RRF_RANK_CONSTANT = 60
+# The Law vote is taken over this many best fused hits.
+LAW_VOTERS = 10
 
 
 def reciprocal_rank_fusion(
@@ -35,6 +39,40 @@ def reciprocal_rank_fusion(
     return sorted(combined.values(), key=lambda hit: (-hit["score"], hit["chunk_id"]))
 
 
+def boost_same_law(
+    documents: list[dict[str, Any]], profile: RetrievalProfile
+) -> list[dict[str, Any]]:
+    """Lift chunks of the Laws that dominate the best hits.
+
+    A question often needs an offence and its sanction from the same Law, while only
+    the offence resembles the question. Chunks without `chapter` are left unchanged.
+    """
+    if not any("chapter" in document for document in documents):
+        return documents
+
+    weighted = [
+        {
+            **document,
+            "score": document["score"]
+            * (1 if document["chapter"] == "laws" else profile.other_chapter_weight),
+        }
+        for document in documents
+    ]
+    weighted.sort(key=lambda hit: (-hit["score"], hit["chunk_id"]))
+    votes: dict[int, float] = defaultdict(float)
+
+    for document in weighted[:LAW_VOTERS]:
+        if document["law"] is not None:
+            votes[document["law"]] += document["score"]
+
+    if votes:
+        scale = profile.law_boost * weighted[0]["score"] / sum(votes.values())
+        for document in weighted:
+            document["score"] += scale * votes.get(document["law"], 0.0)
+
+    return sorted(weighted, key=lambda hit: (-hit["score"], hit["chunk_id"]))
+
+
 class HybridRetriever:
     """Own the dense client and return the complete fused union of both branches."""
 
@@ -52,7 +90,8 @@ class HybridRetriever:
     def search(
         self, query: str, language: str, branch_depth: int = 50
     ) -> list[dict[str, Any]]:
-        return reciprocal_rank_fusion(
+        fused = reciprocal_rank_fusion(
             self.dense.search(query, language, branch_depth),
             self.bm25.search(query, language, branch_depth),
         )
+        return boost_same_law(fused, RETRIEVAL_PROFILES[language])

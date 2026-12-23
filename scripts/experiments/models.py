@@ -29,12 +29,18 @@ class Embedder:
                     str(self.path),
                     device="cuda",
                     local_files_only=True,
-                    model_kwargs={"dtype": torch.float16, "attn_implementation": "sdpa"},
+                    model_kwargs={
+                        "dtype": torch.float16,
+                        "attn_implementation": "sdpa",
+                    },
                 )
                 self.model.tokenizer.padding_side = "left"
             vectors = self.model.encode(
-                list(todo.values()), prompt="", batch_size=batch,
-                normalize_embeddings=True, show_progress_bar=False,
+                list(todo.values()),
+                prompt="",
+                batch_size=batch,
+                normalize_embeddings=True,
+                show_progress_bar=False,
             )
             self.cache.data.update(zip(todo, vectors.astype(np.float32)))
             self.cache.save()
@@ -55,19 +61,35 @@ class Reranker:
 
             if self.model is None:
                 self.model = CrossEncoder(
-                    str(self.path), device="cuda", max_length=2048,
-                    local_files_only=True, model_kwargs={"dtype": torch.float16},
+                    str(self.path),
+                    device="cuda",
+                    max_length=2048,
+                    local_files_only=True,
+                    model_kwargs={"dtype": torch.float16},
                     activation_fn=torch.nn.Identity(),
                 )
-            # Length-sorted batches keep padding small.
+            # Only the last position decides yes/no: skipping the other full-vocabulary
+            # logits is what makes this fast. Scores match CrossEncoder.predict.
+            net = self.model[0].auto_model
+            yes, no = (
+                self.model.tokenizer.convert_tokens_to_ids(t) for t in ("yes", "no")
+            )
             items = sorted(todo.items(), key=lambda kv: len(kv[1][1]))
-            step = 512
-            for i in range(0, len(items), step):
-                part = items[i : i + step]
-                values = self.model.predict(
-                    [p for _, p in part], batch_size=batch, prompt=instruction,
-                    show_progress_bar=False, convert_to_numpy=True,
+            for i in range(0, len(items), batch):
+                part = items[i : i + batch]
+                features = self.model.preprocess(
+                    [p for _, p in part],
+                    prompt=instruction,
+                    processing_kwargs={"text": {"truncation": False}},
                 )
-                self.cache.data.update({k: float(v) for (k, _), v in zip(part, values)})
-                self.cache.save()
+                inputs = {
+                    k: features[k].to("cuda") for k in ("input_ids", "attention_mask")
+                }
+                with torch.inference_mode():
+                    logits = net(**inputs, logits_to_keep=1).logits[:, -1].float()
+                values = (logits[:, yes] - logits[:, no]).tolist()
+                self.cache.data.update({k: v for (k, _), v in zip(part, values)})
+                if i // batch % 40 == 39:
+                    self.cache.save()
+            self.cache.save()
         return np.array([self.cache.data[k] for k in keys])

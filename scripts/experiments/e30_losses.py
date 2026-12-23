@@ -3,7 +3,18 @@
 from collections import Counter
 
 import numpy as np
-from lab import ROOT, LANGS, _tokens, load_records, pack, positions_of, report, score, count_tokens, PAGES
+from lab import (
+    LANGS,
+    PAGES,
+    ROOT,
+    _tokens,
+    count_tokens,
+    load_records,
+    pack,
+    positions_of,
+    report,
+    score,
+)
 from models import QUERY_PROMPT, Embedder
 
 from football_rules.io import read_jsonl
@@ -33,15 +44,36 @@ for r, q in zip(records, Q):
         for u, vals in zip(r["gold"], m["units"]):
             for (key, gold), v in zip(u, vals):
                 if v < 0.8:
-                    ranks = [(i + 1, round(len(gold & positions_of(d).get(key, set())) / len(gold), 2))
-                             for i, d in enumerate(pool) if gold & positions_of(d).get(key, set())]
+                    ranks = [
+                        (
+                            i + 1,
+                            round(
+                                len(gold & positions_of(d).get(key, set())) / len(gold),
+                                2,
+                            ),
+                        )
+                        for i, d in enumerate(pool)
+                        if gold & positions_of(d).get(key, set())
+                    ]
                     need.append((key[1], len(gold), round(v, 2), ranks[:5]))
         print(l, r["scenario_id"], "pool" if reachable else "MISS", len(packed), need)
 report("baseline", rows)
 print(kinds)
 for l in LANGS:
-    size = [sum(count_tokens(PAGES[k]["text"][min(g):max(g) + 1]) for u in r["gold"] for k, g in u)
-            for r in records if r["language"] == l]
-    print(l, "gold tokens p50/p90/max", np.percentile(size, [50, 90, 100]),
-          "units", Counter(len(r["gold"]) for r in records if r["language"] == l))
+    size = [
+        sum(
+            count_tokens(PAGES[k]["text"][min(g) : max(g) + 1])
+            for u in r["gold"]
+            for k, g in u
+        )
+        for r in records
+        if r["language"] == l
+    ]
+    print(
+        l,
+        "gold tokens p50/p90/max",
+        np.percentile(size, [50, 90, 100]),
+        "units",
+        Counter(len(r["gold"]) for r in records if r["language"] == l),
+    )
 _tokens.save()

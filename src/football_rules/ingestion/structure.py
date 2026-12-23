@@ -5,40 +5,88 @@ provenance and page citations work exactly as with the recursive splitter. The
 breadcrumb (Law > section > list lead-in) is stored separately in `heading`.
 """
 
+import hashlib
+import json
 import re
 from collections import Counter
 from collections.abc import Iterable
 from typing import Any
 
-from football_rules.ingestion.chunking import source_positions, source_ranges
+from football_rules.ingestion.chunking import (
+    ChunkConfig,
+    source_positions,
+    source_ranges,
+)
 from football_rules.ingestion.cleaning import COMMON_HEADINGS, NUMBERED_HEADING
 
 LAW_TITLES = {
     "en": (
-        "The Field of Play", "The Ball", "The Players", "The Players’ Equipment",
-        "The Referee", "The Other Match Officials", "The Duration of the Match",
-        "The Start and Restart of Play", "The Ball In and Out of Play",
-        "Determining the Outcome of a Match", "Offside", "Fouls and Misconduct",
-        "Free Kicks", "The Penalty Kick", "The Throw-in", "The Goal Kick",
+        "The Field of Play",
+        "The Ball",
+        "The Players",
+        "The Players’ Equipment",
+        "The Referee",
+        "The Other Match Officials",
+        "The Duration of the Match",
+        "The Start and Restart of Play",
+        "The Ball In and Out of Play",
+        "Determining the Outcome of a Match",
+        "Offside",
+        "Fouls and Misconduct",
+        "Free Kicks",
+        "The Penalty Kick",
+        "The Throw-in",
+        "The Goal Kick",
         "The Corner Kick",
     ),
     "ru": (
-        "Поле для игры", "Мяч", "Игроки", "Экипировка игроков", "Судья",
-        "Другие официальные лица матча", "Продолжительность матча",
-        "Начало и возобновление игры", "Мяч в игре и не в игре",
-        "Определение результата матча", "«Вне игры»",
-        "Нарушения правил и недисциплинированное поведение", "Штрафные удары",
-        "Пенальти", "Вбрасывание мяча", "Удар от ворот", "Угловой удар",
+        "Поле для игры",
+        "Мяч",
+        "Игроки",
+        "Экипировка игроков",
+        "Судья",
+        "Другие официальные лица матча",
+        "Продолжительность матча",
+        "Начало и возобновление игры",
+        "Мяч в игре и не в игре",
+        "Определение результата матча",
+        "«Вне игры»",
+        "Нарушения правил и недисциплинированное поведение",
+        "Штрафные удары",
+        "Пенальти",
+        "Вбрасывание мяча",
+        "Удар от ворот",
+        "Угловой удар",
     ),
 }
 LAW_PAGE = re.compile(r"^(?:(?:Law|Правило)\s+(\d{1,2})|(\d{1,2})\s+Правило)$")
 # Separator pages that start every other chapter of the book.
 CHAPTERS = (
-    ("var", re.compile(r"^(?:Video assistant referee \(VAR\) protocol|Протокол видео)", re.I)),
-    ("quality", re.compile(r"^(?:FIFA Quality Programme|Программа качества)", re.I)),
-    ("changes", re.compile(r"^(?:Law changes|Изменения в Правилах|Поправки (?:к|в) Правил)", re.I)),
-    ("glossary", re.compile(r"^(?:Glossary|Глоссарий|Словарь)$", re.I)),
-    ("guidelines", re.compile(r"^(?:Practical guidelines|Практическое руководство)", re.I)),
+    (
+        "var",
+        re.compile(
+            r"^(?:Video assistant referee \(VAR\) protocol|Протокол видео)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "quality",
+        re.compile(r"^(?:FIFA Quality Programme|Программа качества)", re.IGNORECASE),
+    ),
+    (
+        "changes",
+        re.compile(
+            r"^(?:Law changes|Изменения в Правилах|Поправки (?:к|в) Правил)",
+            re.IGNORECASE,
+        ),
+    ),
+    ("glossary", re.compile(r"^(?:Glossary|Глоссарий|Словарь)$", re.IGNORECASE)),
+    (
+        "guidelines",
+        re.compile(
+            r"^(?:Practical guidelines|Практическое руководство)", re.IGNORECASE
+        ),
+    ),
 )
 SENTENCE_END = re.compile(r"(?<=[.!?;])\s+(?=[^\W\d_a-zа-я]|\*|«)")
 WORD = re.compile(r"[^\W\d_]+")
@@ -130,7 +178,9 @@ def structured_chunks(
             section = sub = lead = parent = ""
             previous = (place["chapter"], law)
 
-        prefix = f"{'Law' if language == 'en' else 'Правило'} {law} – {title}" if law else ""
+        prefix = (
+            f"{'Law' if language == 'en' else 'Правило'} {law} – {title}" if law else ""
+        )
         positions, text = source_positions(page), page["cleaned_text"]
         units, cursor = [], 0
 
@@ -155,8 +205,14 @@ def structured_chunks(
                 trail += [lead, parent if block["list_level"] else ""]
             for a, b in _pieces(text, start, end, size):
                 units.append(
-                    {"start": a, "end": b, "trail": list(trail), "head": kind == "heading",
-                     "numbered": numbered, "opens": content.endswith(":")}
+                    {
+                        "start": a,
+                        "end": b,
+                        "trail": list(trail),
+                        "head": kind == "heading",
+                        "numbered": numbered,
+                        "opens": content.endswith(":"),
+                    }
                 )
             if kind == "text" and content.endswith(":"):
                 lead = _last_sentence(content)
@@ -205,6 +261,43 @@ def structured_chunks(
                 }
             )
     return chunks
+
+
+def chunk_documents(
+    pages: list[dict[str, Any]], config: ChunkConfig
+) -> list[dict[str, Any]]:
+    """Structured chunk records; `text` starts with the breadcrumb used everywhere."""
+    documents: dict[str, list[dict[str, Any]]] = {}
+    for page in pages:
+        documents.setdefault(page["document_id"], []).append(page)
+
+    records = []
+    for document_pages in documents.values():
+        by_number = {page["pdf_page"]: page for page in document_pages}
+        for chunk in structured_chunks(document_pages, config.chunk_size):
+            page = by_number[chunk["pdf_page"]]
+            if chunk["heading"]:
+                chunk["text"] = f"{chunk['heading']}\n{chunk['text']}"
+            record = {
+                **{
+                    key: page[key]
+                    for key in (
+                        "edition",
+                        "publisher",
+                        "source_url",
+                        "source_sha256",
+                        "cleaning_version",
+                        "cleaning_flags",
+                    )
+                },
+                **chunk,
+                "chunking": config.parameters(),
+            }
+            identity = json.dumps(record, sort_keys=True, ensure_ascii=False)
+            records.append(
+                {"chunk_id": hashlib.sha256(identity.encode()).hexdigest(), **record}
+            )
+    return records
 
 
 def _last_sentence(text: str, limit: int = 220) -> str:

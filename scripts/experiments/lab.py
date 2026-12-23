@@ -16,10 +16,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts")]
 
-from evaluate import evaluation_records  # noqa: E402
+from evaluate import evaluation_records
 
-from football_rules.evaluation.evidence import retained_positions  # noqa: E402
-from football_rules.io import read_jsonl  # noqa: E402
+from football_rules.evaluation.evidence import retained_positions
+from football_rules.io import read_jsonl
 
 # LAB_LANG=ru / LAB_LANG=en lets two processes run side by side: each has its own cache.
 LANGS = tuple(os.environ.get("LAB_LANG", "ru,en").split(","))
