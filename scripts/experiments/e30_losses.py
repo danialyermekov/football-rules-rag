@@ -21,7 +21,7 @@ from football_rules.io import read_jsonl
 from football_rules.retrieval.bm25 import BM25Retriever
 from football_rules.retrieval.hybrid import reciprocal_rank_fusion
 
-path = ROOT / "data/processed/chunks.jsonl"
+path = ROOT / "data/processed/chunks-recursive.jsonl"
 chunks, records = read_jsonl(path), load_records()
 bm25, emb = BM25Retriever(path), Embedder()
 C = {l: [c for c in chunks if c["language"] == l] for l in LANGS}

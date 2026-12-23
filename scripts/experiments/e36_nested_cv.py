@@ -76,14 +76,14 @@ print(
 finish()
 
 chunks = [
-    c for c in read_jsonl(ROOT / "data/processed/chunks.jsonl") if c["language"] == l
+    c for c in read_jsonl(ROOT / "data/processed/chunks-recursive.jsonl") if c["language"] == l
 ]
 from search import ranked
 
 from football_rules.retrieval.hybrid import reciprocal_rank_fusion
 
 old_bm, W = (
-    BM25Retriever(ROOT / "data/processed/chunks.jsonl"),
+    BM25Retriever(ROOT / "data/processed/chunks-recursive.jsonl"),
     EMB.encode([c["text"] for c in chunks]),
 )
 old = []

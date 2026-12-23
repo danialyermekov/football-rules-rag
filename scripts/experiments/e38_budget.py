@@ -10,7 +10,7 @@ from football_rules.retrieval.bm25 import tokenize  # noqa: F401
 from football_rules.retrieval.hybrid import reciprocal_rank_fusion
 
 l = LANGS[0]
-old = [c for c in read_jsonl(ROOT / "data/processed/chunks.jsonl") if c["language"] == l]
+old = [c for c in read_jsonl(ROOT / "data/processed/chunks-recursive.jsonl") if c["language"] == l]
 V, B = EMB.encode([c["text"] for c in old]), BM25(old)
 corpus = build(1000)
 new = with_heading_text(corpus[l])
