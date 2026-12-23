@@ -20,8 +20,10 @@ from football_rules.config import (
     DEFAULT_CHUNKS_PATH,
     DEFAULT_CLEANED_PAGES_PATH,
     DEFAULT_DEVICE,
+    DEFAULT_EMBEDDING,
     DEFAULT_QDRANT_PATH,
     DEVICE_CHOICES,
+    EMBEDDING_CHOICES,
     SUPPORTED_LANGUAGES,
 )
 from football_rules.evaluation import evidence_metrics
@@ -91,6 +93,9 @@ def main() -> None:
     parser.add_argument("--split", choices=["dev", "test"], default="dev")
     parser.add_argument("--rerank", action="store_true")
     parser.add_argument("--device", choices=DEVICE_CHOICES, default=DEFAULT_DEVICE)
+    parser.add_argument(
+        "--embedding", choices=EMBEDDING_CHOICES, default=DEFAULT_EMBEDDING
+    )
     parser.add_argument("--database", type=Path, default=DEFAULT_QDRANT_PATH)
     parser.add_argument("--chunks", type=Path, default=DEFAULT_CHUNKS_PATH)
     parser.add_argument("--pages", type=Path, default=DEFAULT_CLEANED_PAGES_PATH)
@@ -117,7 +122,11 @@ def main() -> None:
     rows = []
 
     with RetrievalPipeline(
-        args.database, chunks_path=args.chunks, rerank=args.rerank, device=args.device
+        args.database,
+        chunks_path=args.chunks,
+        rerank=args.rerank,
+        device=args.device,
+        embedding=args.embedding,
     ) as pipeline:
         for number, record in enumerate(records, start=1):
             started = perf_counter()

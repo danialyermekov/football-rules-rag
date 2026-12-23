@@ -223,7 +223,7 @@ class AskingTests(unittest.TestCase):
             ):
                 main()
 
-            self.embedder_cls.assert_called_once_with(device="auto")
+            self.embedder_cls.assert_called_once_with(device="auto", name="0.6b")
             self.bm25_cls.assert_called_once()
             self.dense_cls.assert_called_once()
             self.hybrid_cls.assert_called_once()
@@ -278,7 +278,7 @@ class AskingTests(unittest.TestCase):
         ):
             main()
 
-        self.embedder_cls.assert_called_once_with(device="auto")
+        self.embedder_cls.assert_called_once_with(device="auto", name="0.6b")
         self.hybrid.close.assert_called_once()
         rendered = output.getvalue()
         self.assertIn("Error: temporary API timeout", rendered)

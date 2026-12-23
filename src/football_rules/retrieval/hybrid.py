@@ -1,4 +1,4 @@
-"""Equal-weight RRF60 over dense and BM25, then a same-Law boost of the fused scores."""
+"""Equal-weight RRF over dense and BM25, then a same-Law boost of the fused scores."""
 
 from collections import defaultdict
 from typing import Any
@@ -7,7 +7,8 @@ from football_rules.config import RETRIEVAL_PROFILES, RetrievalProfile
 from football_rules.retrieval.bm25 import BM25Retriever
 from football_rules.retrieval.store import DenseRetriever
 
-RRF_RANK_CONSTANT = 60
+# Below 48 the leader of one branch, 1/(k+1), beats a chunk ranked 50th in both, 2/(k+50).
+RRF_RANK_CONSTANT = 20
 # The Law vote is taken over this many best fused hits.
 LAW_VOTERS = 10
 

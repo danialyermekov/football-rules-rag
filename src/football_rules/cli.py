@@ -12,6 +12,7 @@ from football_rules.config import (
     DEFAULT_CHUNKS_PATH,
     DEFAULT_CLEANED_PAGES_PATH,
     DEFAULT_DEVICE,
+    DEFAULT_EMBEDDING,
     DEFAULT_GENERATION_MODEL,
     DEFAULT_HISTORY_PATH,
     DEFAULT_LANGUAGE,
@@ -20,6 +21,7 @@ from football_rules.config import (
     DEFAULT_QDRANT_PATH,
     DEFAULT_SAVE_PATH,
     DEVICE_CHOICES,
+    EMBEDDING_CHOICES,
     LANGUAGE_CHOICES,
     SUPPORTED_LANGUAGES,
     SUPPORTED_MODELS,
@@ -58,6 +60,12 @@ def _add_retrieval_commands(commands: argparse._SubParsersAction) -> None:
     indexing.add_argument("--input", type=Path, default=DEFAULT_CHUNKS_PATH)
     indexing.add_argument("--database", type=Path, default=DEFAULT_QDRANT_PATH)
     indexing.add_argument("--device", choices=DEVICE_CHOICES, default=DEFAULT_DEVICE)
+    indexing.add_argument(
+        "--embedding",
+        choices=EMBEDDING_CHOICES,
+        default=DEFAULT_EMBEDDING,
+        help="Embedding model; each needs its own index",
+    )
 
     searching = commands.add_parser(
         "search", help="Debug: dense-only Qdrant search without Gemini"
@@ -68,6 +76,12 @@ def _add_retrieval_commands(commands: argparse._SubParsersAction) -> None:
     searching.add_argument("--database", type=Path, default=DEFAULT_QDRANT_PATH)
     searching.add_argument("--k", type=int, default=5)
     searching.add_argument("--device", choices=DEVICE_CHOICES, default=DEFAULT_DEVICE)
+    searching.add_argument(
+        "--embedding",
+        choices=EMBEDDING_CHOICES,
+        default=DEFAULT_EMBEDDING,
+        help="Embedding model; each needs its own index",
+    )
 
 
 def _add_qa_commands(commands: argparse._SubParsersAction) -> None:
@@ -84,6 +98,12 @@ def _add_qa_commands(commands: argparse._SubParsersAction) -> None:
     asking.add_argument("--database", type=Path, default=DEFAULT_QDRANT_PATH)
     asking.add_argument("--collection", default=None)
     asking.add_argument("--device", choices=DEVICE_CHOICES, default=DEFAULT_DEVICE)
+    asking.add_argument(
+        "--embedding",
+        choices=EMBEDDING_CHOICES,
+        default=DEFAULT_EMBEDDING,
+        help="Embedding model; each needs its own index",
+    )
     asking.add_argument(
         "--rerank",
         action="store_true",
@@ -114,6 +134,12 @@ def _add_qa_commands(commands: argparse._SubParsersAction) -> None:
     chatting.add_argument("--database", type=Path, default=DEFAULT_QDRANT_PATH)
     chatting.add_argument("--collection", default=None)
     chatting.add_argument("--device", choices=DEVICE_CHOICES, default=DEFAULT_DEVICE)
+    chatting.add_argument(
+        "--embedding",
+        choices=EMBEDDING_CHOICES,
+        default=DEFAULT_EMBEDDING,
+        help="Embedding model; each needs its own index",
+    )
     chatting.add_argument(
         "--rerank",
         action="store_true",
@@ -159,6 +185,7 @@ def _run_ask(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         args.collection,
         rerank=args.rerank,
         device=args.device,
+        embedding=args.embedding,
     )
 
     if args.save is not None:
@@ -179,7 +206,11 @@ def _run_chat(args: argparse.Namespace) -> None:
 
     print("Loading the index and embedding model...", flush=True)
     with AskSession(
-        args.database, args.collection, rerank=args.rerank, device=args.device
+        args.database,
+        args.collection,
+        rerank=args.rerank,
+        device=args.device,
+        embedding=args.embedding,
     ) as session:
         chat_loop(
             session,
@@ -210,17 +241,19 @@ def _run_pipeline_command(args: argparse.Namespace) -> dict[str, object]:
     if args.command == "index":
         from football_rules.retrieval import QwenEmbedder, index_chunks
 
-        return index_chunks(args.input, args.database, QwenEmbedder(device=args.device))
+        embedder = QwenEmbedder(device=args.device, name=args.embedding)
+        return index_chunks(args.input, args.database, embedder)
 
     from football_rules.retrieval import (
         DenseRetriever,
         QwenEmbedder,
         resolve_collection,
     )
-    from football_rules.retrieval.embeddings import MODEL_ID
+    from football_rules.retrieval.embeddings import EMBEDDING_MODELS
 
-    collection = resolve_collection(args.database, args.collection, MODEL_ID)
-    embedder = QwenEmbedder(device=args.device)
+    model_id = EMBEDDING_MODELS[args.embedding].model_id
+    collection = resolve_collection(args.database, args.collection, model_id)
+    embedder = QwenEmbedder(device=args.device, name=args.embedding)
     retriever = DenseRetriever(args.database, collection, embedder)
 
     try:

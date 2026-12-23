@@ -16,6 +16,10 @@ DEFAULT_CHUNK_OVERLAP = 150
 DEFAULT_CHUNK_STRATEGY = "structured"
 CHUNK_STRATEGIES = ("structured", "recursive")
 
+# "4b" is stronger on Russian but needs CUDA, bitsandbytes and its own index.
+DEFAULT_EMBEDDING = "0.6b"
+EMBEDDING_CHOICES = ("0.6b", "4b")
+
 DEFAULT_DEVICE = "auto"
 DEVICE_CHOICES = ("auto", "cpu", "cuda")
 

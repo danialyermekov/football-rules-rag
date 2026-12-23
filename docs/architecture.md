@@ -24,7 +24,7 @@ Dense: Qwen3-Embedding-0.6B -> Qdrant   Lexical: BM25 Okapi (k1=1.2, b=0.75)
    └─────────────────┬───────────────────────┘
                      ▼
             [retrieval/hybrid.py]
-            RRF60 по всему корпусу языка + добавка чанкам того же правила (top-80)
+            RRF (k=20) по всему корпусу языка + добавка чанкам того же правила (top-80)
                      │
                      ▼  (опционально --rerank)
             [retrieval/reranking.py]

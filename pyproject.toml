@@ -24,6 +24,7 @@ football-rules = "football_rules:main"
 [project.optional-dependencies]
 cpu = ["torch===2.14.1"]
 cuda = ["torch==2.14.1+cu130; sys_platform == 'win32'"]
+embedding-4b = ["accelerate==1.16.0", "bitsandbytes==0.51.0"]
 
 [tool.uv]
 conflicts = [[{ extra = "cpu" }, { extra = "cuda" }]]

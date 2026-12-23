@@ -9,20 +9,21 @@ from football_rules.config import (
     DEFAULT_CANDIDATE_DEPTH,
     DEFAULT_CHUNKS_PATH,
     DEFAULT_DEVICE,
+    DEFAULT_EMBEDDING,
     DEFAULT_QDRANT_PATH,
     DEFAULT_RERANK_DEPTH,
     RETRIEVAL_PROFILES,
 )
 from football_rules.retrieval.bm25 import BM25Retriever
 from football_rules.retrieval.context import pack_context
-from football_rules.retrieval.embeddings import MODEL_ID, QwenEmbedder
-from football_rules.retrieval.hybrid import HybridRetriever
+from football_rules.retrieval.embeddings import EMBEDDING_MODELS, QwenEmbedder
+from football_rules.retrieval.hybrid import RRF_RANK_CONSTANT, HybridRetriever
 from football_rules.retrieval.reranking import CrossEncoderReranker, fuse_reranked
 from football_rules.retrieval.store import DenseRetriever, resolve_collection
 
 
 class RetrievalPipeline:
-    """Qwen3 dense + BM25 -> RRF60 -> same-Law boost -> optional reranker -> packing.
+    """Qwen3 dense + BM25 -> RRF -> same-Law boost -> optional reranker -> packing.
 
     Models and the Qdrant index are loaded once; the reranker only on first use.
     """
@@ -35,15 +36,17 @@ class RetrievalPipeline:
         *,
         rerank: bool = False,
         device: str = DEFAULT_DEVICE,
+        embedding: str = DEFAULT_EMBEDDING,
     ) -> None:
         self.database = database
-        self.collection = resolve_collection(database, collection, MODEL_ID)
+        self.model_id = EMBEDDING_MODELS[embedding].model_id
+        self.collection = resolve_collection(database, collection, self.model_id)
         self.chunks_path = chunks_path
         self.device = device
         self.reranker: CrossEncoderReranker | None = None
         self._reranker_model: CrossEncoderReranker | None = None
 
-        self.embedder = QwenEmbedder(device=device)
+        self.embedder = QwenEmbedder(device=device, name=embedding)
         dense = DenseRetriever(database, self.collection, self.embedder)
         try:
             self.retriever = HybridRetriever(dense, BM25Retriever(chunks_path))
@@ -88,10 +91,11 @@ class RetrievalPipeline:
             "database": str(self.database),
             "collection": self.collection,
             "chunks_path": str(self.chunks_path),
-            "embedding": MODEL_ID,
+            "embedding": self.model_id,
             "strategy": "hybrid+rerank" if self.rerank else "hybrid",
             "rerank": self.rerank,
             "candidate_depth": DEFAULT_CANDIDATE_DEPTH,
+            "rrf_k": RRF_RANK_CONSTANT,
             "rerank_depth": DEFAULT_RERANK_DEPTH,
             "profiles": {k: asdict(v) for k, v in RETRIEVAL_PROFILES.items()},
         }

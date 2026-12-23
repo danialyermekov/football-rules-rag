@@ -3,7 +3,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from football_rules.retrieval.embeddings import QUERY_PROMPT, QwenEmbedder
+from football_rules.retrieval.embeddings import (
+    EMBEDDING_MODELS,
+    QUERY_PROMPT,
+    QwenEmbedder,
+)
 from football_rules.retrieval.model_utils import resolve_device
 
 
@@ -61,6 +65,18 @@ class QwenEmbeddingTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "pinned revision"),
         ):
             QwenEmbedder(Path(directory))
+
+    def test_4b_requires_cuda_and_quantization_packages(self):
+        embedder = QwenEmbedder.__new__(QwenEmbedder)
+        embedder.spec, embedder.device = EMBEDDING_MODELS["4b"], "cpu"
+        with self.assertRaisesRegex(ValueError, "needs CUDA"):
+            embedder._four_bit_kwargs()
+        embedder.device = "cuda"
+        with (
+            patch("football_rules.retrieval.embeddings.find_spec", return_value=None),
+            self.assertRaisesRegex(ValueError, "extra embedding-4b"),
+        ):
+            embedder._four_bit_kwargs()
 
     def test_resolve_device_falls_back_to_cpu_when_cuda_unavailable(self):
         with patch("torch.cuda.is_available", return_value=False):

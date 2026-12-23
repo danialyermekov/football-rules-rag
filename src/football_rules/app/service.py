@@ -11,6 +11,7 @@ from google.genai import types
 from football_rules.config import (
     DEFAULT_CHUNKS_PATH,
     DEFAULT_DEVICE,
+    DEFAULT_EMBEDDING,
     DEFAULT_GENERATION_MODEL,
     DEFAULT_QDRANT_PATH,
     LANGUAGE_CHOICES,
@@ -74,10 +75,16 @@ class AskSession:
         *,
         rerank: bool = False,
         device: str = DEFAULT_DEVICE,
+        embedding: str = DEFAULT_EMBEDDING,
     ) -> None:
         self._api_key = self._load_api_key()
         self.pipeline = RetrievalPipeline(
-            database, collection, chunks_path, rerank=rerank, device=device
+            database,
+            collection,
+            chunks_path,
+            rerank=rerank,
+            device=device,
+            embedding=embedding,
         )
         self._closed = False
 
@@ -176,6 +183,7 @@ def ask_question(
     *,
     rerank: bool = False,
     device: str = DEFAULT_DEVICE,
+    embedding: str = DEFAULT_EMBEDDING,
 ) -> dict[str, Any]:
     """Convenience one-shot entrypoint that opens and closes an AskSession."""
     if not query.strip():
@@ -183,6 +191,10 @@ def ask_question(
     resolve_language(language, query)
 
     with AskSession(
-        database=database, collection=collection, rerank=rerank, device=device
+        database=database,
+        collection=collection,
+        rerank=rerank,
+        device=device,
+        embedding=embedding,
     ) as session:
         return session.ask(query, language, model)

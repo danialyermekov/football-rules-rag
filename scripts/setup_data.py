@@ -83,9 +83,14 @@ def main() -> None:
         action="store_true",
         help="Also download optional Qwen3-Reranker-0.6B",
     )
+    parser.add_argument(
+        "--embedding-4b",
+        action="store_true",
+        help="Also download optional Qwen3-Embedding-4B (about 8 GB)",
+    )
     args = parser.parse_args()
 
-    if not (args.pdfs or args.models or args.reranker):
+    if not (args.pdfs or args.models or args.reranker or args.embedding_4b):
         args.pdfs = True
         args.models = True
 
@@ -98,6 +103,9 @@ def main() -> None:
             embeddings.MODEL_FILES,
             embeddings.MODEL_DIR,
         )
+    if args.embedding_4b:
+        spec = embeddings.EMBEDDING_MODELS["4b"]
+        download_hf_model(spec.model_id, spec.revision, spec.files, spec.path)
     if args.reranker:
         download_hf_model(
             reranking.MODEL_ID,
