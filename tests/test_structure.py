@@ -11,6 +11,7 @@ from football_rules.ingestion.structure import (
 )
 from football_rules.retrieval.bm25 import tokenize
 from football_rules.retrieval.hybrid import boost_same_law
+from football_rules.retrieval.reranking import fuse_reranked
 
 
 def page(number, raw_text, language="en"):
@@ -86,7 +87,7 @@ class StructureTests(unittest.TestCase):
 
 
 class LawBoostTests(unittest.TestCase):
-    profile = RetrievalProfile(bm25_prefix=0, law_boost=0.4)
+    profile = RetrievalProfile(bm25_prefix=0, law_boost=0.4, context_budget=100)
 
     @staticmethod
     def hit(name, score, law, chapter="laws"):
@@ -111,6 +112,12 @@ class LawBoostTests(unittest.TestCase):
     def test_chunks_without_structure_are_untouched(self):
         hits = [{"chunk_id": "a", "score": 1.0}]
         self.assertIs(boost_same_law(hits, self.profile), hits)
+
+    def test_reranker_is_fused_and_unseen_documents_stay_last(self):
+        docs = [{"chunk_id": name, "score": 1.0} for name in "abcd"]
+        reranked = [docs[2], docs[0], docs[1]]
+        ranked = [d["chunk_id"] for d in fuse_reranked(docs, reranked)]
+        self.assertEqual(ranked, ["a", "c", "b", "d"])
 
 
 if __name__ == "__main__":

@@ -25,8 +25,30 @@ MODEL_FILES = (
     "1_LogitScore/config.json",
 )
 INSTRUCTION = (
-    "Given a web search query, retrieve relevant passages that answer the query"
+    "Given a question about a football match situation, retrieve the passages of the "
+    "Laws of the Game whose rules are needed to answer it"
 )
+
+
+def fuse_reranked(
+    documents: list[dict[str, Any]], reranked: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """RRF60 of the first-stage order (weight 2) and the reranker order (weight 1).
+
+    The reranker judges passages one by one and forgets the same-Law signal, so alone it
+    lowers CER. Documents it did not see keep their place after the fused ones.
+    """
+    first = {document["chunk_id"]: n for n, document in enumerate(documents, start=1)}
+    fused = [
+        {
+            **document,
+            "fused_score": 2 / (60 + first[document["chunk_id"]]) + 1 / (60 + n),
+        }
+        for n, document in enumerate(reranked, start=1)
+    ]
+    fused.sort(key=lambda hit: (-hit["fused_score"], hit["chunk_id"]))
+    seen = {document["chunk_id"] for document in reranked}
+    return fused + [hit for hit in documents if hit["chunk_id"] not in seen]
 
 
 def rank_documents(

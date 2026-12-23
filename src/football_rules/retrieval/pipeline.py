@@ -1,5 +1,6 @@
 """The production retrieval path shared by the app and the evaluation script."""
 
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Self
 
@@ -7,20 +8,21 @@ from football_rules.config import (
     DEFAULT_BRANCH_DEPTH,
     DEFAULT_CANDIDATE_DEPTH,
     DEFAULT_CHUNKS_PATH,
-    DEFAULT_CONTEXT_BUDGET,
     DEFAULT_DEVICE,
     DEFAULT_QDRANT_PATH,
+    DEFAULT_RERANK_DEPTH,
+    RETRIEVAL_PROFILES,
 )
 from football_rules.retrieval.bm25 import BM25Retriever
 from football_rules.retrieval.context import pack_context
 from football_rules.retrieval.embeddings import MODEL_ID, QwenEmbedder
 from football_rules.retrieval.hybrid import HybridRetriever
-from football_rules.retrieval.reranking import CrossEncoderReranker
+from football_rules.retrieval.reranking import CrossEncoderReranker, fuse_reranked
 from football_rules.retrieval.store import DenseRetriever, resolve_collection
 
 
 class RetrievalPipeline:
-    """Qwen3 dense + BM25 -> RRF60 -> optional reranker -> context packing.
+    """Qwen3 dense + BM25 -> RRF60 -> same-Law boost -> optional reranker -> packing.
 
     Models and the Qdrant index are loaded once; the reranker only on first use.
     """
@@ -60,17 +62,25 @@ class RetrievalPipeline:
             self._reranker_model = CrossEncoderReranker(device=self.device)
         self.reranker = self._reranker_model if enabled else None
 
-    def retrieve(self, query: str, language: str) -> dict[str, Any]:
-        """Return the packed context: documents, rendered text and token count."""
+    def retrieve(
+        self, query: str, language: str, budget: int | None = None
+    ) -> dict[str, Any]:
+        """Return the packed context: documents, rendered text and token count.
+
+        `budget` overrides the language profile (used to compare at equal budgets).
+        """
         documents = self.retriever.search(query, language, DEFAULT_BRANCH_DEPTH)[
             :DEFAULT_CANDIDATE_DEPTH
         ]
 
         if self.reranker is not None:
-            documents = self.reranker.rerank(query, documents)
+            reranked = self.reranker.rerank(query, documents[:DEFAULT_RERANK_DEPTH])
+            documents = fuse_reranked(documents, reranked)
 
         return pack_context(
-            documents, DEFAULT_CONTEXT_BUDGET, self.embedder.count_tokens
+            documents,
+            budget or RETRIEVAL_PROFILES[language].context_budget,
+            self.embedder.count_tokens,
         )
 
     def settings(self) -> dict[str, Any]:
@@ -82,7 +92,8 @@ class RetrievalPipeline:
             "strategy": "hybrid+rerank" if self.rerank else "hybrid",
             "rerank": self.rerank,
             "candidate_depth": DEFAULT_CANDIDATE_DEPTH,
-            "token_budget": DEFAULT_CONTEXT_BUDGET,
+            "rerank_depth": DEFAULT_RERANK_DEPTH,
+            "profiles": {k: asdict(v) for k, v in RETRIEVAL_PROFILES.items()},
         }
 
     def close(self) -> None:
