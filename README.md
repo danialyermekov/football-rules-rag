@@ -46,7 +46,7 @@ Differences of one or two questions are within noise.
 - **Larger Russian budget.** Qwen3 splits Russian text into more tokens, so an equal budget holds less of the rules.
 - **Reranker off by default.** With 0.6B embeddings its dev gains were within noise, and it adds about 1.4–2 s per question. Next to the 4B model it peaks at 5.9 GB of VRAM; its effect on CER with 4B has not been measured.
 
-Rejected ideas, significance tests and the full history are in the [experiment log](docs/experiments/cer-improvement.md) and the [summary of earlier experiments](docs/experiments-summary.md) (both in Russian).
+Rejected ideas, significance tests and the full history are in the [experiment log](docs/experiments/cer-improvement.md) and the [summary of earlier experiments](docs/experiments-summary.md).
 
 ### Reproduce
 
@@ -84,7 +84,7 @@ PDF (IFAB EN + RFS RU)
           Gemini → JSON {status, answer, citations}
 ```
 
-Module-level details: [docs/architecture.md](docs/architecture.md) (in Russian).
+Module-level details: [docs/architecture.md](docs/architecture.md).
 
 ## Quick start
 
@@ -127,13 +127,13 @@ uv run --no-sync football-rules
 Models and the index load once per session. The language is detected from the question's alphabet, so you can mix English and Russian freely. The output looks like this:
 
 ```text
-> Мяч частично над боковой линией. Он вне игры?
-Ответ:
-Нет. Мяч выходит из игры, только когда полностью пересёк линию...
+> The ball is partly over the touchline. Is it out of play?
+Answer:
+No. The ball is out of play only when it has wholly passed over the line...
 
 Status: answered
 Model: gemini-2.5-flash-lite
-Sources (document:PDF page): ifab-2026-27-ru:103 (printed p. 101)
+Sources (document:PDF page): ifab-2026-27-en:101 (printed p. 101)
 ```
 
 | Command | Action |
@@ -153,7 +153,7 @@ Sources (document:PDF page): ifab-2026-27-ru:103 (printed p. 101)
 ```powershell
 uv run --no-sync football-rules ask "Can a player be offside from a throw-in?"
 uv run --no-sync football-rules ask "The goalkeeper held the ball for nine seconds. What is awarded?" --sources
-uv run --no-sync football-rules ask "Можно ли забить гол непосредственно с вбрасывания?" --json
+uv run --no-sync football-rules ask "Can a goal be scored directly from a throw-in?" --json
 ```
 
 Answer statuses:

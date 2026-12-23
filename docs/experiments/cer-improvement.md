@@ -1,112 +1,112 @@
-# Улучшение CER: журнал экспериментов (E30+)
+# Improving CER: experiment log (E30+)
 
-Ветка `experiment/cer-improvement`. Все числа: dev, 71 вопрос на язык, `complete_evidence`
-с порогом 0.8, бюджет 2800 токенов Qwen3, если не сказано иное. Test не использовался
-для выбора настроек, но был запущен без разрешения владельца проекта (см. ниже). 1 вопрос = 1.41 п.п., поэтому разница в 1–2 вопроса считается шумом.
+Unless stated otherwise, all numbers are on dev, 71 questions per language, `complete_evidence`
+with a 0.8 threshold and a budget of 2800 Qwen3 tokens. Test was not used to choose settings, but it was
+run without the project owner's permission (see below). One question = 1.41 pp, so a difference of
+1–2 questions counts as noise.
 
-Стенд: `scripts/experiments/lab.py` (кэш эмбеддингов, rerank-скоров и токенов). Gold всегда
-считается по исходным очищенным страницам, поэтому новая очистка не может уменьшить эталон.
-Стенд воспроизводит baseline `scripts/evaluate.py` точно: 48/71 RU и 56/71 EN.
+Test bench: `scripts/experiments/lab.py` (caches embeddings, rerank scores and token counts). Gold is
+always computed on the original cleaned pages, so new cleaning cannot shrink the reference.
+The bench reproduces the `scripts/evaluate.py` baseline exactly: 48/71 RU and 56/71 EN.
 
-## E30. Где теряется evidence в baseline
+## E30. Where the baseline loses evidence
 
 | | RU | EN |
 |---|---:|---:|
-| Промахов | 23 | 15 |
-| Нужный текст есть в пуле, но не попал в контекст | 16 | 12 |
-| Нужного текста нет в пуле | 7 | 3 |
+| Misses | 23 | 15 |
+| Required text is in the pool but did not reach the context | 16 | 12 |
+| Required text is not in the pool | 7 | 3 |
 
-Эталон маленький (медиана 91 токен RU, 58 EN), то есть проблема в порядке кандидатов и
-границах чанков, а не в размере бюджета. Причины, найденные чтением страниц:
+The gold passages are small (median 91 tokens RU, 58 EN), so the problem is candidate order and
+chunk boundaries, not budget size. Causes found by reading the pages:
 
-- номер и название правила стоят на отдельной странице, чанки не знают своего правила;
-- пункты списка после разрыва страницы идут без вводной фразы;
-- главы «Law changes», Glossary и Guidelines повторяют правила и вытесняют их.
+- the law number and title are on a separate page, so chunks do not know which law they belong to;
+- list items after a page break lose their lead-in sentence;
+- the "Law changes", Glossary and Guidelines chapters repeat the Laws and push them out.
 
-Гипотеза про переносы слов: слов с дефисом на конце строки всего 2 (`видео- помощника`),
-разорванных пробелом около 20 в RU (`за мена`) и 3 в EN. Исправлено в `repair_text`, но
-главным источником потерь это не было.
+The word-break hypothesis: only 2 words are hyphenated at a line end (`видео- помощника`), and about
+20 in RU (`за мена`) and 3 in EN are split by a space. This is fixed in `repair_text`, but it was not
+the main source of losses.
 
-## E31. Структурные чанки и заголовок (Law > раздел > вводная фраза списка)
+## E31. Structural chunks and headings (Law > section > list lead-in)
 
-Гибрид RRF60 без reranker. Токены заголовка входят в бюджет.
+RRF60 hybrid without the reranker. Heading tokens count towards the budget.
 
-| Размер | Без заголовка RU / EN | С заголовком, вес 1 | С заголовком, вес 2 в BM25 |
+| Size | No heading RU / EN | With heading, weight 1 | With heading, weight 2 in BM25 |
 |---:|---:|---:|---:|
 | 400 | 43 / 56 | 43 / 57 | 43 / 56 |
 | 700 | 43 / 56 | 49 / 58 | 48 / 58 |
 | 1000 | 49 / 61 | **51 / 63** | 50 / 63 |
 | 1500 | 49 / 65 | 49 / 64 | 49 / 63 |
 
-Повышенный вес заголовка в BM25 прироста не дал.
+A higher heading weight in BM25 gave no gain.
 
-## E32. Стемминг BM25, веса ветвей, приоритет глав
+## E32. BM25 stemming, branch weights, chapter priority
 
-| Чанки 1000 / 1500 | RU | EN |
+| Chunks 1000 / 1500 | RU | EN |
 |---|---:|---:|
-| без изменений | 51 / 49 | 63 / 64 |
-| префикс-стемминг 5 | 50 / 52 | 62 / 63 |
-| штраф x0.8 вне правил 1–17 | 53 / 54 | 64 / 66 |
-| стемминг 5 + штраф x0.8 | 55 / 56 | 64 / 65 |
-| стемминг 5 + только правила 1–17 | 57 / 57 | 65 / 65 |
+| unchanged | 51 / 49 | 63 / 64 |
+| prefix stemming 5 | 50 / 52 | 62 / 63 |
+| x0.8 penalty outside Laws 1–17 | 53 / 54 | 64 / 66 |
+| stemming 5 + x0.8 penalty | 55 / 56 | 64 / 65 |
+| stemming 5 + Laws 1–17 only | 57 / 57 | 65 / 65 |
 
-Веса ветвей 2:1 и 1:2 в большинстве случаев хуже 1:1. «Только правила» отклонено: ломает вопросы про
-VAR-протокол и термины. **Оговорка:** вся разметка evidence лежит в правилах 1–17, поэтому
-часть выигрыша от штрафа отражает соглашение разметки, а не качество поиска.
+Branch weights of 2:1 and 1:2 are worse than 1:1 in most cases. "Laws only" was rejected: it breaks
+questions about the VAR protocol and terminology. **Caveat:** all annotated evidence lies in Laws 1–17,
+so part of the gain from the penalty reflects the annotation convention, not retrieval quality.
 
-## E34. Сглаживание: соседние чанки и «то же правило»
+## E34. Smoothing: neighbouring chunks and "same law"
 
-Идея: вопрос похож на нарушение, но не на санкцию, хотя обе лежат в одном правиле (FR041,
-FR051, FR068). 10 лучших кандидатов голосуют за номера правил, затем каждый чанк
-правила получает добавку `law_boost * top_score * доля голосов`. Чанки 1000, RU со
-стеммингом 5, штраф глав x0.8, без reranker:
+Idea: a question resembles the offence but not the sanction, although both are in the same law (FR041,
+FR051, FR068). The top 10 candidates vote for law numbers, and then every chunk of a law
+gets a boost of `law_boost * top_score * vote share`. Chunks of 1000, RU with
+stemming 5, x0.8 chapter penalty, no reranker:
 
 | law_boost | 0 | 0.2 | 0.4 | 0.7 |
 |---|---:|---:|---:|---:|
 | RU | 57 | 61 | 60 | 59 |
 | EN | 65 | 66 | 67 | 68 |
 
-Взято 0.4: середина ровного участка, а не лучшая точка. Подтягивание соседних чанков
-(0.3–1.0) сверх этого на чанках 1000 пользы не даёт, при весе 1.0 вредит.
+The chosen value is 0.4: the middle of the flat region, not the best point. Pulling in neighbouring chunks
+(0.3–1.0) on top of this does not help with chunks of 1000, and hurts at weight 1.0.
 
-## E36. Не подогнано ли это под dev
+## E36. Is this overfitted to dev?
 
-- Вложенная 5-fold CV по группам ситуаций, 20 перемешиваний; размер чанка, стемминг,
-  штраф и law_boost выбираются без проверяемого фолда: RU **58.8/71** (55–61),
+- Nested 5-fold CV over scenario groups, 20 shuffles; chunk size, stemming,
+  penalty and law_boost are chosen without the held-out fold: RU **58.8/71** (55–61),
   EN **68.9/71** (67–69).
-- Парный точный тест против baseline: RU 48 → 60, +15/−3, p = 0.0075;
-  EN 56 → 67, +11/−0, p = 0.0010. RU и EN здесь считаются раздельно.
-- Без штрафа глав (law_boost 0.4): RU 58, EN 67. Выигрыш не держится на том, что вся разметка
-  лежит в правилах 1–17.
-- Ограничение: сами идеи придуманы после чтения промахов dev, CV этого не учитывает.
-  Поэтому итог проверяется одним прогоном на test.
+- Exact paired test against the baseline: RU 48 → 60, +15/−3, p = 0.0075;
+  EN 56 → 67, +11/−0, p = 0.0010. RU and EN are counted separately here.
+- Without the chapter penalty (law_boost 0.4): RU 58, EN 67. The gain does not depend on all annotations
+  being in Laws 1–17.
+- Limitation: the ideas themselves came from reading dev misses, and CV does not account for that.
 
-## E33/E35. Reranker (`Qwen3-Reranker-0.6B`) поверх сглаженного порядка
+## E33/E35. Reranker (`Qwen3-Reranker-0.6B`) over the smoothed order
 
-| Вариант | RU | EN |
+| Variant | RU | EN |
 |---|---:|---:|
-| без reranker | 60 | 67 |
-| только reranker, 20 / 40 кандидатов, web-инструкция | 58 / 54 | 66 / 64 |
-| только reranker, 20 / 40, футбольная инструкция | 59 / 54 | 68 / 62 |
-| RRF сглаживание:reranker 2:1, web, 20 / 40 | 62 / 63 | 67 / 67 |
-| **RRF 2:1, футбольная инструкция, 20** / 40 | **63** / 64 | **68** / 68 |
-| RRF 1:1, футбольная инструкция, 20 / 40 | 61 / 60 | 68 / 69 |
+| no reranker | 60 | 67 |
+| reranker only, 20 / 40 candidates, web instruction | 58 / 54 | 66 / 64 |
+| reranker only, 20 / 40, football instruction | 59 / 54 | 68 / 62 |
+| RRF smoothing:reranker 2:1, web, 20 / 40 | 62 / 63 | 67 / 67 |
+| **RRF 2:1, football instruction, 20** / 40 | **63** / 64 | **68** / 68 |
+| RRF 1:1, football instruction, 20 / 40 | 61 / 60 | 68 / 69 |
 
-Сам по себе reranker хуже: он оценивает чанки по одному и теряет сигнал «то же правило».
-Слияние 2:1 даёт +2–4 RU и 0–1 EN: на границе шума, поэтому остаётся опцией `--rerank`.
-Взята глубина 20: результат близок к 40 при вдвое меньшей работе.
+On its own the reranker is worse: it scores chunks one by one and loses the "same law" signal.
+2:1 fusion gives +2–4 RU and 0–1 EN, which is borderline noise, so it stays an option (`--rerank`).
+Depth 20 was chosen: the result is close to 40 with half the work.
 
-Попутно: в стенде reranker ускорен до 43 пар/с (`logits_to_keep=1`, fp16), скоры
-совпадают с `CrossEncoder.predict` (корреляция 0.999996). В продакшен-код это не перенесено.
+Side result: on the bench the reranker was sped up to 43 pairs/s (`logits_to_keep=1`, fp16), and the scores
+match `CrossEncoder.predict` (correlation 0.999996). This has not been ported to production code.
 
-## E37a. Инструкция запроса для Qwen3-Embedding-0.6B
+## E37a. Query instruction for Qwen3-Embedding-0.6B
 
-web / domain / domain-short / без инструкции при law_boost 0.4: RU 60 / 61 / 61 / 63,
-EN 67 / 67 / 67 / 68. Разница в пределах шума, инструкция не менялась.
+web / domain / domain-short / no instruction at law_boost 0.4: RU 60 / 61 / 61 / 63,
+EN 67 / 67 / 67 / 68. The difference is within noise, so the instruction was not changed.
 
-## E38. Бюджет контекста (токены Qwen3)
+## E38. Context budget (Qwen3 tokens)
 
-| Бюджет | RU baseline | RU новый | EN baseline | EN новый |
+| Budget | RU baseline | RU new | EN baseline | EN new |
 |---:|---:|---:|---:|---:|
 | 1000 | 36 | 45 | 47 | 59 |
 | 1500 | 39 | 53 | 51 | 64 |
@@ -116,47 +116,47 @@ EN 67 / 67 / 67 / 68. Разница в пределах шума, инстру�
 | 4500 | 54 | 64 | 60 | 69 |
 | 6000 | 54 | 67 | 63 | 69 |
 
-Новый пайплайн на 1500 токенах лучше старого на 2800. Для RU выбран бюджет 4400: один и тот
-же эталонный текст занимает в русском ~1.57x токенов (медиана 91 против 58), то есть
-2800 x 1.57 ≈ 4400. Это выравнивает объём текста, но увеличивает вход LLM; влияние на
-ответы Gemini **не измерялось**. Сравнивать с baseline нужно при равных 2800.
+The new pipeline at 1500 tokens beats the old one at 2800. The RU budget was set to 4400: the same
+gold text takes ~1.57x more tokens in Russian (median 91 vs 58), so
+2800 x 1.57 ≈ 4400. This equalises the amount of text but increases the LLM input; the effect on
+Gemini's answers **was not measured**. Comparisons with the baseline should use the same 2800.
 
-## E37b. `Qwen3-Embedding-4B` (4-bit nf4) вместо 0.6B
+## E37b. `Qwen3-Embedding-4B` (4-bit nf4) instead of 0.6B
 
-| Чанки 1000 | RU | EN |
+| Chunks 1000 | RU | EN |
 |---|---:|---:|
-| 0.6B: только dense / гибрид + law 0.4 | 44 / 60 | 62 / 67 |
-| 4B web: только dense / гибрид + law 0.4 | 55 / 64 | 61 / 68 |
-| 4B футбольная инструкция: dense / гибрид + law 0.4 | 57 / 65 | 65 / 69 |
+| 0.6B: dense only / hybrid + law 0.4 | 44 / 60 | 62 / 67 |
+| 4B web: dense only / hybrid + law 0.4 | 55 / 64 | 61 / 68 |
+| 4B football instruction: dense / hybrid + law 0.4 | 57 / 65 | 65 / 69 |
 
-Тяжёлая модель заметно помогает русскому dense (+11–13). Default не изменён: нужны
-`bitsandbytes`, около 8 ГБ загрузки и около 4 ГБ видеопамяти. Лучший кандидат для RU.
+The heavier model clearly helps Russian dense retrieval (+11–13). The default was not changed at this point: the model needs
+`bitsandbytes`, a download of about 8 GB and about 4 GB of VRAM. Best candidate for RU.
 
-## Официальный прогон `scripts/evaluate.py`
+## Official `scripts/evaluate.py` run (0.6B, k=60)
 
-| Бюджет | dev RU | dev EN | test RU | test EN |
+| Budget | dev RU | dev EN | test RU | test EN |
 |---|---:|---:|---:|---:|
 | baseline, 2800 | 48/71 (67.61%) | 56/71 (78.87%) | 15/23 (65.22%) | 18/23 (78.26%) |
-| **новый, 2800** | **60/71 (84.51%)** | **67/71 (94.37%)** | **16/23 (69.57%)** | **21/23 (91.30%)** |
-| новый, RU 4400 / EN 2800 (default) | 64/71 (90.14%) | 67/71 (94.37%) | 17/23 (73.91%) | 21/23 (91.30%) |
-| то же + `--rerank` | 65/71 (91.55%) | 68/71 (95.77%) | 17/23 (73.91%) | 21/23 (91.30%) |
+| **new, 2800** | **60/71 (84.51%)** | **67/71 (94.37%)** | **16/23 (69.57%)** | **21/23 (91.30%)** |
+| new, RU 4400 / EN 2800 | 64/71 (90.14%) | 67/71 (94.37%) | 17/23 (73.91%) | 21/23 (91.30%) |
+| same + `--rerank` | 65/71 (91.55%) | 68/71 (95.77%) | 17/23 (73.91%) | 21/23 (91.30%) |
 
-Среднее время поиска: 0.59 с → 0.22 с на вопрос (реже пересчитываются токены контекста).
-С `--rerank` 2.1 с RU / 1.5 с EN; на test он не добавил ни одного вопроса, поэтому выключен.
+Mean retrieval time: 0.59 s → 0.22 s per question (context tokens are recounted less often).
+With `--rerank`: 2.1 s RU / 1.5 s EN; it added no questions on test, so it is off.
 
-**Как читать test.** Агент запустил его без разрешения владельца проекта, сразу на четырёх
-конфигурациях: baseline 2800, новый 2800, новый с рабочим бюджетом и он же с `--rerank`. Настройки
-после этого по нему не менялись, ошибки по вопросам не просматривались, но итоговые числа
-известны, поэтому полностью слепой проверкой этот split больше не является. EN перенёсся: +3/−0.
-RU дал +1/−0 вместо ожидаемых по dev ~+4 из 23: часть русского прироста на dev, вероятно,
-объясняется тем, что идеи рождались из разбора именно dev-промахов. При 23 вопросах
-95% интервал для RU широкий (49–84%), для EN 73–98%, поэтому точная величина прироста на
-новых вопросах неизвестна. Промахи test не разбирались и для настройки не использовались.
+**How to read the test numbers.** The agent ran test without the project owner's permission, on four
+configurations at once: baseline 2800, new 2800, new with the working budget, and the same with `--rerank`. Settings
+were not changed on it afterwards and per-question errors were not viewed, but the aggregate numbers are
+known, so this split is no longer a fully blind check. EN carried over: +3/−0.
+RU gave +1/−0 instead of the ~+4 out of 23 expected from dev: part of the Russian gain on dev is probably
+explained by the ideas coming from an analysis of those same dev misses. With 23 questions the
+95% interval is wide for RU (49–84%) and 73–98% for EN, so the exact size of the gain on
+new questions is unknown. Test misses were not analysed or used for tuning.
 
-## E39. Константа RRF
+## E39. The RRF constant
 
-При k=60 чанк на 50-м месте в обеих ветках (2/110 = 0.0182) обгонял лидера одной ветки
-(1/61 = 0.0164). Лидер побеждает при k < 48. Перебор k x law_boost, вопросов из 71:
+At k=60 a chunk ranked 50th in both branches (2/110 = 0.0182) beat the leader of a single branch
+(1/61 = 0.0164). The leader wins when k < 48. Sweep of k at law_boost 0.4, questions out of 71:
 
 | law_boost 0.4 | k=1 | 5 | 10 | **20** | 30 | 60 | 100 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -167,68 +167,68 @@ RU дал +1/−0 вместо ожидаемых по dev ~+4 из 23: част
 | EN 0.6B, 2800 | 67 | 67 | 67 | **67** | 66 | 67 | 68 |
 | EN 4B, 2800 | 69 | 69 | 69 | **69** | 68 | 68 | 70 |
 
-С добавкой по правилу CER почти не зависит от k. Без неё (law_boost 0) малые k для RU 0.6B даже
-хуже: 51 при k=1 против 57 при k=60. Взято k=20: описанная ошибка порядка исправлена, ни в
-одной строке нет потери относительно 60. Это исправление логики, а не доказанный прирост:
-вложенная CV при свободном выборе k не лучше фиксированного k=60 стабильно
-(RU 0.6B 2800: 59.4 против 60.9; 4400: 65.1 против 63.0).
+With the same-law boost, CER barely depends on k. Without it (law_boost 0), small k is even
+worse for RU 0.6B: 51 at k=1 against 57 at k=60. k=20 was chosen: the ordering flaw described above is fixed, and
+no row loses anything relative to 60. This is a logic fix, not a proven gain:
+nested CV with a free choice of k is not consistently better than a fixed k=60
+(RU 0.6B 2800: 59.4 vs 60.9; 4400: 65.1 vs 63.0).
 
-### Официальный прогон dev после E39 (`evaluate.py`, k=20, без reranker)
+### Official dev run after E39 (`evaluate.py`, k=20, no reranker)
 
-| Эмбеддинги | RU 2800 | EN 2800 | RU 4400 |
+| Embeddings | RU 2800 | EN 2800 | RU 4400 |
 |---|---:|---:|---:|
-| 0.6B, k=60 (раньше) | 60 (84.51%) | 67 (94.37%) | 64 (90.14%) |
-| 0.6B, k=20 (default) | 62 (87.32%) | 67 (94.37%) | 64 (90.14%) |
+| 0.6B, k=60 (before) | 60 (84.51%) | 67 (94.37%) | 64 (90.14%) |
+| 0.6B, k=20 | 62 (87.32%) | 67 (94.37%) | 64 (90.14%) |
 | 4B nf4, k=20 (`--embedding 4b`) | **64 (90.14%)** | **69 (97.18%)** | **66 (92.96%)** |
 
-Время поиска с 4B около 0.2 с на вопрос, индексация 843 чанков около 2 минут на RTX 3060 6 ГБ.
-Test для k=20 и 4B не запускался. Для k=20 и 4B независимой проверки нет.
+Retrieval with 4B takes about 0.2 s per question; indexing 843 chunks takes about 2 minutes on an RTX 3060 6 GB.
+Test was not run for k=20 or 4B. An independent check of both came later, in E42.
 
-## E40–E41. Четыре отклонённые идеи (dev)
+## E40–E41. Four rejected ideas (dev)
 
-| Идея | Результат |
+| Idea | Result |
 |---|---|
-| Искать и по парному чанку другого языка (RU/EN это перевод одного текста), 6 способов слияния | ±2 вопроса без системного плюса; только перевод: RU 58 против 62 |
-| Метка страницы и заголовок один раз на группу чанков в контексте | 0–1: метка и заголовок занимают лишь ~15% токенов RU |
-| Голос за раздел в дополнение к голосу за правило | ±1–2, знак зависит от модели и бюджета |
-| Добавлять продолжение раздела со следующей страницы для топ-3 / топ-6 | от −2 до +2, на малом бюджете чаще хуже |
+| Also search the paired chunk in the other language (RU/EN are translations of one text), 6 fusion methods | ±2 questions with no systematic gain; translation only: RU 58 vs 62 |
+| Page label and heading once per group of chunks in the context | 0–1: the label and heading take only ~15% of RU tokens |
+| A section vote in addition to the law vote | ±1–2, the sign depends on the model and budget |
+| Add the section's continuation from the next page for the top 3 / top 6 | from −2 to +2, more often worse on a small budget |
 
-На dev остаётся 5–9 промахов, поэтому различать такие идеи по нему больше нельзя.
+Only 5–9 misses remain on dev, so it can no longer distinguish between ideas like these.
 
-## E42. 50 новых вопросов RU/EN (`data/evaluation-fresh/questions.jsonl`)
+## E42. 50 new RU/EN questions (`data/evaluation-fresh/questions.jsonl`)
 
-Вопросы написаны по местам правил 1–17, не входящим в разметку dev, и закоммичены до первого
-запуска поиска. Все настройки были зафиксированы раньше, по этому набору ничего не подбиралось.
-CER, вопросов из 50 (по одному evidence на вопрос):
+The questions were written for passages of Laws 1–17 outside the dev annotations and committed before the first
+retrieval run. All settings had been fixed earlier; nothing was tuned on this set.
+CER, questions out of 50 (one evidence passage per question):
 
-| Этап | RU 1000 | RU 2000 | RU 2800 | EN 1000 | EN 2000 | EN 2800 |
+| Stage | RU 1000 | RU 2000 | RU 2800 | EN 1000 | EN 2000 | EN 2800 |
 |---|---:|---:|---:|---:|---:|---:|
 | baseline | 20 | 30 | 34 | 25 | 34 | 37 |
-| + структура и заголовок | 27 | 30 | 32 | 30 | 34 | 36 |
-| + префикс-стемминг RU | 30 | 34 | 37 | 29 | 34 | 36 |
-| + вес глав 0.8 | 33 | 36 | 39 | 32 | 37 | 40 |
-| + добавка по правилу (k=60) | 33 | 39 | 40 | 31 | 37 | 42 |
-| **+ k=20 (default)** | **34** | **39** | **40** | **32** | **39** | **41** |
-| то же, эмбеддинги 4B | 39 | 38 | 42 | 37 | 41 | 44 |
+| + structure and heading | 27 | 30 | 32 | 30 | 34 | 36 |
+| + RU prefix stemming | 30 | 34 | 37 | 29 | 34 | 36 |
+| + chapter weight 0.8 | 33 | 36 | 39 | 32 | 37 | 40 |
+| + same-law boost (k=60) | 33 | 39 | 40 | 31 | 37 | 42 |
+| **+ k=20** | **34** | **39** | **40** | **32** | **39** | **41** |
+| same, 4B embeddings | 39 | 38 | 42 | 37 | 41 | 44 |
 
-RU при рабочем бюджете 4400: 42 (0.6B), 43 (4B). Против baseline при 2800: RU +6/−0 (p=0.03),
-EN +6/−2 (p=0.29); при 1000: RU +15/−1 (p=0.0005), EN +7/−0 (p=0.016).
+RU at the working budget of 4400: 42 (0.6B), 43 (4B). 0.6B against the baseline at 2800: RU +6/−0 (p=0.03),
+EN +6/−2 (p=0.29); at 1000: RU +15/−1 (p=0.0005), EN +7/−0 (p=0.016).
 
-Что это меняет:
+What this changes:
 
-- Прирост переносится на новые вопросы, но он меньше, чем на dev: при 2800 RU +12 п.п. против
-  +20 на dev (k=20), EN +8 против +15. Абсолютный CER тоже ниже: 80–82%, а не 87–94%.
-- Структурные чанки сами по себе помогают только на малом бюджете; при 2800 работают вместе с
-  остальными этапами. Для русского заметны стемминг и вес глав.
-- 4B лучше 0.6B на обоих языках почти при всех бюджетах; k=20 с ней не хуже k=60 (RU +1, EN +3).
+- The gain carries over to new questions but is smaller than on dev: at 2800, RU +12 pp against
+  +20 on dev (k=20), EN +8 against +15. Absolute CER is lower too: 80–82% rather than 87–94%.
+- Structural chunks on their own help only on a small budget; at 2800 they work together with
+  the other stages. For Russian, stemming and the chapter weight make a visible difference.
+- 4B beats 0.6B in both languages at almost every budget; with it, k=20 is no worse than k=60 at 2800 (RU +1, EN +3).
 
-Ограничения: вопросы писал тот же агент, что и пайплайн, глядя на английский текст правил; все
-ответы лежат в правилах 1–17, что подыгрывает весу глав; эксперт их не проверял. Русский эталон
-подобран по близости эмбеддингов и сверен глазами, 5 из 50 мест исправлены вручную.
+Limitations: the questions were written by the same agent that built the pipeline, working from the English text of the Laws; all
+answers lie in Laws 1–17, which favours the chapter weight; no expert has reviewed them. The Russian gold
+was matched by embedding similarity and checked by eye, with 5 of 50 locations corrected by hand.
 
 ## Default: `Qwen3-Embedding-4B`
 
-По решению владельца проекта 4B стала моделью по умолчанию. `evaluate.py` без флагов на dev:
-RU 66/71 (92.96%, бюджет 4400), EN 69/71 (97.18%, бюджет 2800), 0.19–0.23 с на вопрос.
-С `--rerank` на RTX 3060 6 ГБ пик видеопамяти 5.9 ГБ, то есть почти без запаса.
-Без CUDA и в Docker: `FOOTBALL_RULES_EMBEDDING=0.6b`.
+The project owner decided to make 4B the default model. `evaluate.py` without flags on dev:
+RU 66/71 (92.96%, budget 4400), EN 69/71 (97.18%, budget 2800), 0.19–0.23 s per question.
+With `--rerank` on an RTX 3060 6 GB, VRAM peaks at 5.9 GB, leaving almost no headroom.
+Without CUDA and in Docker: `FOOTBALL_RULES_EMBEDDING=0.6b`.
