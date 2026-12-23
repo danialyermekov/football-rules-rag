@@ -13,8 +13,8 @@ pages.jsonl
    ▼  [ingestion/cleaning.py]   удаление колонтитулов/номеров страниц, склейка переносов
 cleaned-pages.jsonl
    │
-   ▼  [ingestion/chunking.py]   разбиение на чанки (1000 символов, overlap 150) с provenance
-chunks.jsonl (773 чанка: 384 EN + 389 RU)
+   ▼  [ingestion/chunking.py]   структурные чанки (structure.py): правило > раздел > пункты, до 1000 символов, с provenance
+chunks.jsonl (843 чанка: 419 EN + 424 RU)
    │
    ├─────────────────────────────────────────┐
    ▼                                         ▼
@@ -24,7 +24,7 @@ Dense: Qwen3-Embedding-0.6B -> Qdrant   Lexical: BM25 Okapi (k1=1.2, b=0.75)
    └─────────────────┬───────────────────────┘
                      ▼
             [retrieval/hybrid.py]
-            Reciprocal Rank Fusion (RRF60, ветви по 50 кандидатов)
+            RRF60 по всему корпусу языка + добавка чанкам того же правила (top-80)
                      │
                      ▼  (опционально --rerank)
             [retrieval/reranking.py]
@@ -32,7 +32,7 @@ Dense: Qwen3-Embedding-0.6B -> Qdrant   Lexical: BM25 Okapi (k1=1.2, b=0.75)
                      │
                      ▼
             [retrieval/context.py]
-            pack_context: сборка целых чанков в бюджет 2800 токенов (токенизатор Qwen)
+            pack_context: сборка целых чанков в бюджет языка: RU 4400, EN 2800 (токенизатор Qwen)
                      │
                      ▼
             [generation/gemini.py]
