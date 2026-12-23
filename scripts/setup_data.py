@@ -5,6 +5,7 @@ import hashlib
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from football_rules.config import DEFAULT_EMBEDDING, EMBEDDING_CHOICES
 from football_rules.ingestion.pdf import load_sources, source_path
 from football_rules.retrieval import embeddings, reranking
 
@@ -76,7 +77,7 @@ def main() -> None:
     )
     parser.add_argument("--pdfs", action="store_true", help="Download source PDFs")
     parser.add_argument(
-        "--models", action="store_true", help="Download Qwen3-Embedding-0.6B"
+        "--models", action="store_true", help="Download the embedding model"
     )
     parser.add_argument(
         "--reranker",
@@ -84,27 +85,21 @@ def main() -> None:
         help="Also download optional Qwen3-Reranker-0.6B",
     )
     parser.add_argument(
-        "--embedding-4b",
-        action="store_true",
-        help="Also download optional Qwen3-Embedding-4B (about 8 GB)",
+        "--embedding",
+        choices=EMBEDDING_CHOICES,
+        default=DEFAULT_EMBEDDING,
+        help="Which embedding model --models downloads (4b is about 8 GB)",
     )
     args = parser.parse_args()
 
-    if not (args.pdfs or args.models or args.reranker or args.embedding_4b):
+    if not (args.pdfs or args.models or args.reranker):
         args.pdfs = True
         args.models = True
 
     if args.pdfs:
         download_pdfs(args.manifest, Path.cwd())
     if args.models:
-        download_hf_model(
-            embeddings.MODEL_ID,
-            embeddings.MODEL_REVISION,
-            embeddings.MODEL_FILES,
-            embeddings.MODEL_DIR,
-        )
-    if args.embedding_4b:
-        spec = embeddings.EMBEDDING_MODELS["4b"]
+        spec = embeddings.EMBEDDING_MODELS[args.embedding]
         download_hf_model(spec.model_id, spec.revision, spec.files, spec.path)
     if args.reranker:
         download_hf_model(

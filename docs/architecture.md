@@ -19,7 +19,7 @@ chunks.jsonl (843 чанка: 419 EN + 424 RU)
    ├─────────────────────────────────────────┐
    ▼                                         ▼
 [retrieval/embeddings.py + store.py]    [retrieval/bm25.py]
-Dense: Qwen3-Embedding-0.6B -> Qdrant   Lexical: BM25 Okapi (k1=1.2, b=0.75)
+Dense: Qwen3-Embedding-4B (nf4) -> Qdrant   Lexical: BM25 Okapi (k1=1.2, b=0.75)
    │                                         │
    └─────────────────┬───────────────────────┘
                      ▼

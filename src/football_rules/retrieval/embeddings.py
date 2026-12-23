@@ -6,6 +6,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from typing import Protocol
 
+from football_rules.config import DEFAULT_EMBEDDING
 from football_rules.retrieval.model_utils import (
     resolve_device,
     verify_pinned_model_files,
@@ -77,7 +78,7 @@ class QwenEmbedder:
         model_path: Path | None = None,
         *,
         device: str = "auto",
-        name: str = "0.6b",
+        name: str = DEFAULT_EMBEDDING,
     ) -> None:
         self.spec = EMBEDDING_MODELS[name]
         self.dimension = self.spec.dimension
@@ -119,12 +120,15 @@ class QwenEmbedder:
     def _four_bit_kwargs(self) -> dict[str, object]:
         """4B weights take 8 GB in fp16; nf4 fits a 6 GB laptop GPU."""
         if self.device != "cuda":
-            raise ValueError("The 4b embedding model needs CUDA; use --embedding 0.6b")
+            raise ValueError(
+                "The 4b embedding model needs CUDA; on CPU use --embedding 0.6b "
+                "or set FOOTBALL_RULES_EMBEDDING=0.6b"
+            )
 
         if any(find_spec(name) is None for name in ("bitsandbytes", "accelerate")):
             raise ValueError(
                 "The 4b embedding model needs bitsandbytes: "
-                "uv sync --extra cuda --extra embedding-4b"
+                "uv sync --locked --extra cuda"
             )
 
         import torch

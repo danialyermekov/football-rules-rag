@@ -12,7 +12,8 @@ from google.genai import types
 
 from football_rules import main
 from football_rules.app.service import ask_question
-from football_rules.config import DEFAULT_BRANCH_DEPTH
+from football_rules.config import DEFAULT_BRANCH_DEPTH, DEFAULT_EMBEDDING
+from football_rules.retrieval.embeddings import EMBEDDING_MODELS
 
 
 class AskingTests(unittest.TestCase):
@@ -186,7 +187,8 @@ class AskingTests(unittest.TestCase):
             self.assertEqual(saved["documents"], self.documents)
             self.assertIn("The whole ball must cross the line.", saved["context"])
             self.assertEqual(
-                saved["settings"]["embedding"], "Qwen/Qwen3-Embedding-0.6B"
+                saved["settings"]["embedding"],
+                EMBEDDING_MODELS[DEFAULT_EMBEDDING].model_id,
             )
 
     def test_chat_cli_loads_index_once_and_handles_sources_save_and_switches(self):
@@ -223,7 +225,9 @@ class AskingTests(unittest.TestCase):
             ):
                 main()
 
-            self.embedder_cls.assert_called_once_with(device="auto", name="0.6b")
+            self.embedder_cls.assert_called_once_with(
+                device="auto", name=DEFAULT_EMBEDDING
+            )
             self.bm25_cls.assert_called_once()
             self.dense_cls.assert_called_once()
             self.hybrid_cls.assert_called_once()
@@ -278,7 +282,7 @@ class AskingTests(unittest.TestCase):
         ):
             main()
 
-        self.embedder_cls.assert_called_once_with(device="auto", name="0.6b")
+        self.embedder_cls.assert_called_once_with(device="auto", name=DEFAULT_EMBEDDING)
         self.hybrid.close.assert_called_once()
         rendered = output.getvalue()
         self.assertIn("Error: temporary API timeout", rendered)

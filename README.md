@@ -12,7 +12,7 @@ PDF (IFAB EN + РФС RU)
                             │
               ┌─────────────┴─────────────┐
               ▼                           ▼
-     Qwen3-Embedding-0.6B            BM25 Okapi
+    Qwen3-Embedding-4B (nf4)         BM25 Okapi
        (Qdrant Local)               (in-memory)
               └─────────────┬─────────────┘
                             ▼
@@ -35,8 +35,8 @@ PDF (IFAB EN + РФС RU)
 Нужны **Python 3.13+**, [uv](https://docs.astral.sh/uv/) и ключ Google Gemini API.
 
 ```powershell
-# 1. Зависимости (CPU; для NVIDIA GPU на Windows: --extra cuda)
-uv sync --locked --extra cpu
+# 1. Зависимости (NVIDIA GPU на Windows; без GPU см. ниже)
+uv sync --locked --extra cuda
 
 # 2. Ключ API
 Copy-Item .env.example .env   # затем впиши GEMINI_API_KEY в .env
@@ -53,6 +53,14 @@ uv run --no-sync football-rules index
 ```
 
 PDF и веса не хранятся в Git: см. [docs/ifab-sources.md](docs/ifab-sources.md). Устройство по умолчанию `--device auto` (CUDA, если есть, иначе CPU).
+
+Эмбеддинги по умолчанию: `Qwen3-Embedding-4B` в 4-bit (загрузка около 8 ГБ, проверено на RTX 3060 6 ГБ). **Без GPU** нужна лёгкая модель: поставьте `--extra cpu` и до шага 3 задайте переменную, она действует на все команды:
+
+```powershell
+$env:FOOTBALL_RULES_EMBEDDING = "0.6b"
+```
+
+У каждой модели свой индекс: после переключения один раз выполните `football-rules index`. Разово модель выбирает флаг `--embedding 0.6b`.
 
 ## Чат
 
@@ -84,15 +92,6 @@ Sources (document:PDF page): ifab-2026-27-ru:103 (printed p. 101)
 
 `Ctrl+C` во время генерации отменяет только текущий вопрос, `Ctrl+D` выходит. На Linux/macOS работают стрелки и история ввода между сессиями (`tmp/chat-history`).
 
-Более точные эмбеддинги `Qwen3-Embedding-4B` (4-bit, нужна CUDA с 6 ГБ, загрузка около 8 ГБ; индекс строится отдельно):
-
-```bash
-uv sync --extra cuda --extra embedding-4b
-uv run --no-sync python scripts/setup_data.py --embedding-4b
-uv run --no-sync football-rules index --embedding 4b
-uv run --no-sync football-rules chat --embedding 4b
-```
-
 Параметры запуска: `football-rules chat --rerank --model gemini-3.8-flash --language en --device cpu`.
 
 ## Один вопрос
@@ -109,6 +108,8 @@ uv run --no-sync football-rules ask "Can a player be offside from a throw-in?" -
 - `insufficient_context` — в контексте нет оснований (пустой контекст отсекается локально, без вызова API).
 
 ## Docker (CPU)
+
+В образе по умолчанию модель 0.6B, индекс для неё: `football-rules index --embedding 0.6b`.
 
 Образ не содержит PDF и весов, они монтируются из `data/`:
 

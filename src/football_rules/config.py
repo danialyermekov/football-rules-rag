@@ -1,5 +1,6 @@
 """Central configuration defaults for the Football Rules RAG pipeline."""
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,9 +17,13 @@ DEFAULT_CHUNK_OVERLAP = 150
 DEFAULT_CHUNK_STRATEGY = "structured"
 CHUNK_STRATEGIES = ("structured", "recursive")
 
-# "4b" is stronger on Russian but needs CUDA, bitsandbytes and its own index.
-DEFAULT_EMBEDDING = "0.6b"
+# "4b" finds more evidence but needs CUDA; set FOOTBALL_RULES_EMBEDDING=0.6b on CPU.
+# Each model has its own index, so switching requires `football-rules index` once.
 EMBEDDING_CHOICES = ("0.6b", "4b")
+DEFAULT_EMBEDDING = os.getenv("FOOTBALL_RULES_EMBEDDING", "4b")
+
+if DEFAULT_EMBEDDING not in EMBEDDING_CHOICES:
+    raise ValueError(f"FOOTBALL_RULES_EMBEDDING must be one of {EMBEDDING_CHOICES}")
 
 DEFAULT_DEVICE = "auto"
 DEVICE_CHOICES = ("auto", "cpu", "cuda")

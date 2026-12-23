@@ -74,7 +74,7 @@ class QwenEmbeddingTests(unittest.TestCase):
         embedder.device = "cuda"
         with (
             patch("football_rules.retrieval.embeddings.find_spec", return_value=None),
-            self.assertRaisesRegex(ValueError, "extra embedding-4b"),
+            self.assertRaisesRegex(ValueError, "extra cuda"),
         ):
             embedder._four_bit_kwargs()
 
