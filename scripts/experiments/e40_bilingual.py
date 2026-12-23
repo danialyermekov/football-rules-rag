@@ -1,3 +1,4 @@
+# ruff: noqa: B023  (lambdas are called inside the same loop iteration)
 """E40: use the parallel translation as a second dense view of every chunk.
 
 Each chunk is paired with its closest chunk of the other language inside the same

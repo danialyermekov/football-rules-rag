@@ -9,8 +9,13 @@ from lab import LANGS, count_tokens, pack, score
 from models import QUERY_PROMPT
 from search import BM25, EMB, RECORDS, build, finish, full_text, with_heading_text
 
+from football_rules.ingestion.cleaning import NUMBERED_HEADING
+
 l = LANGS[0]
 C = build(1000)[l]
+for c in C:
+    trail = [*c["heading"].split(" > "), c["text"].split("\n")[0]]
+    c["section"] = next((part for part in trail if NUMBERED_HEADING.match(part)), "")
 head = with_heading_text(C)
 B = BM25(C, 1, STEM[l])
 lexical = [B.scores(r["question"]) for r in RECORDS]

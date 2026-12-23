@@ -253,7 +253,6 @@ def structured_chunks(
                     "printed_page": page["printed_page"],
                     "chapter": place["chapter"],
                     "law": law,
-                    "section": group[-1]["trail"][1],
                     "heading": repair_text(" > ".join(trail), words),
                     "text": repair_text(body, words),
                     "cleaned_start": start,
