@@ -1,74 +1,130 @@
 # Football Rules RAG
 
-Двуязычный (RU/EN) RAG-ассистент по официальным правилам **IFAB Laws of the Game 2026/27**: спрашиваешь в терминале, получаешь ответ Gemini со ссылками на страницы PDF.
+A bilingual (English/Russian) RAG assistant for the official **IFAB Laws of the Game 2026/27**. Ask a question in the terminal and get a Gemini answer with citations to the PDF pages it relies on.
 
-> Учебный проект по устройству RAG-систем.
+- **Hybrid retrieval:** Qwen3-Embedding-4B and BM25, merged with reciprocal rank fusion.
+- **Structure-aware chunks:** split along the document's own laws, sections and lists, each carrying its heading path.
+- **Separate English and Russian settings** for lexical search and context size.
+- **Verifiable answers:** JSON-schema output, citation checks, and explicit "not enough context" and "needs clarification" statuses.
+- **Measured retrieval:** every stage is evaluated against annotated evidence spans.
 
-## Как это работает
+## Results
+
+The metric is **Complete Evidence Rate (CER)**: the share of questions for which the assembled context covers at least 80% of the text of *every* required rule passage. It measures retrieval and context packing, not the generated answer.
+
+| Pipeline | Context budget, tokens | Dev EN | Dev RU | New questions EN | New questions RU |
+|---|---:|---:|---:|---:|---:|
+| Baseline: fixed-size chunks, 0.6B + BM25, RRF k=60 | 2800 | 78.9% (56/71) | 67.6% (48/71) | 74% (37/50) | 68% (34/50) |
+| Current pipeline, 0.6B embeddings | 2800 | 94.4% (67/71) | 87.3% (62/71) | 82% (41/50) | 80% (40/50) |
+| Current pipeline, 4B embeddings | 2800 | 97.2% (69/71) | 90.1% (64/71) | 88% (44/50) | 84% (42/50) |
+| **Default: 4B, per-language budget** | **EN 2800 / RU 4400** | **97.2% (69/71)** | **93.0% (66/71)** | **88% (44/50)** | **86% (43/50)** |
+
+Retrieval takes about 0.2 s per question on an RTX 3060 6 GB, without the reranker.
+
+**Read the "new questions" columns as the realistic estimate.** Settings were tuned on dev. The 50 new questions were written and committed before any search was run on them, with all settings already fixed. They cover passages outside the dev annotations.
+
+### What each stage contributes
+
+New questions, 0.6B embeddings, correct out of 50 at three context budgets:
+
+| Stage (cumulative) | EN 1000 | EN 2000 | EN 2800 | RU 1000 | RU 2000 | RU 2800 |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline | 25 | 34 | 37 | 20 | 30 | 34 |
+| + structural chunks with headings | 30 | 34 | 36 | 27 | 30 | 32 |
+| + prefix stemming (Russian only) | 29 | 34 | 36 | 30 | 34 | 37 |
+| + lower weight for text outside the Laws | 32 | 37 | 40 | 33 | 36 | 39 |
+| + same-law boost | 31 | 37 | 42 | 33 | 39 | 40 |
+| + RRF k=20 | 32 | 39 | 41 | 34 | 39 | 40 |
+
+Differences of one or two questions are within noise.
+
+### Design decisions
+
+- **Chunks follow the document structure.** A heading path such as *Law > section > list lead-in* keeps list items meaningful on their own. The gain is largest when the context budget is small.
+- **RRF k=20 instead of 60.** With k=60, a chunk ranked 50th in both branches outscores one ranked 1st in only one of them. A smaller constant fixes that ordering.
+- **Same-law boost.** The top results vote for the laws they belong to, and other chunks from those laws move up. This helps when an answer is spread over several passages.
+- **Larger Russian budget.** Qwen3 splits Russian text into more tokens, so an equal budget holds less of the rules.
+- **Reranker off by default.** With 0.6B embeddings its dev gains were within noise, and it adds about 1.4–2 s per question. Next to the 4B model it peaks at 5.9 GB of VRAM; its effect on CER with 4B has not been measured.
+
+Rejected ideas, significance tests and the full history are in the [experiment log](docs/experiments/cer-improvement.md) and the [summary of earlier experiments](docs/experiments-summary.md) (both in Russian).
+
+### Reproduce
+
+No API key is needed:
+
+```powershell
+uv run --no-sync python scripts/evaluate.py                  # dev split, default settings
+uv run --no-sync python scripts/evaluate.py --budget 2800    # same budget for both languages
+uv run --no-sync python scripts/evaluate.py --rerank
+```
+
+`evaluate.py` runs the same `RetrievalPipeline` as the chat. The stage comparison on the new questions comes from `scripts/experiments/e42_fresh.py`.
+
+## How it works
 
 ```text
-PDF (IFAB EN + РФС RU)
-  └─► ingest ─► clean ─► chunk (по структуре правил, до 1000 символов + заголовок, 843 чанка)
+PDF (IFAB EN + RFS RU)
+  └─► ingest ─► clean ─► chunk (by rule structure, up to 1000 chars + heading path, 843 chunks)
                             │
               ┌─────────────┴─────────────┐
               ▼                           ▼
-    Qwen3-Embedding-4B (nf4)         BM25 Okapi
-       (Qdrant Local)               (in-memory)
+   Qwen3-Embedding-4B (nf4)          BM25 Okapi
+        (Qdrant Local)               (in-memory)
               └─────────────┬─────────────┘
                             ▼
-            RRF (k=20) по корпусу языка + добавка чанкам того же правила
+          RRF (k=20) within one language + same-law boost
                             │
-                            ▼  (опционально, /rerank)
+                            ▼  (optional, /rerank)
                    Qwen3-Reranker-0.6B
                             │
                             ▼
-              Context packing (RU 4400 / EN 2800 токенов)
+            Context packing (EN 2800 / RU 4400 tokens)
                             │
                             ▼
-         Gemini → JSON {status, answer, citations}
+          Gemini → JSON {status, answer, citations}
 ```
 
-Подробнее о модулях: [docs/architecture.md](docs/architecture.md).
+Module-level details: [docs/architecture.md](docs/architecture.md) (in Russian).
 
-## Быстрый старт
+## Quick start
 
-Нужны **Python 3.13+**, [uv](https://docs.astral.sh/uv/) и ключ Google Gemini API.
+You need **Python 3.13+**, [uv](https://docs.astral.sh/uv/) and a Google Gemini API key. The default setup expects Windows and an NVIDIA GPU (tested with 6 GB of VRAM).
 
 ```powershell
-# 1. Зависимости (NVIDIA GPU на Windows; без GPU см. ниже)
+# 1. Dependencies (without a GPU, see below)
 uv sync --locked --extra cuda
 
-# 2. Ключ API
-Copy-Item .env.example .env   # затем впиши GEMINI_API_KEY в .env
+# 2. API key
+Copy-Item .env.example .env   # then set GEMINI_API_KEY in .env
 
-# 3. PDF и веса моделей (проверка SHA-256 и pinned-ревизий)
+# 3. PDFs and model weights, about 8 GB (pinned revisions, PDFs checked by SHA-256)
 uv run --no-sync python scripts/setup_data.py
-uv run --no-sync python scripts/setup_data.py --reranker   # опционально
+uv run --no-sync python scripts/setup_data.py --reranker   # optional
 
-# 4. Корпус и индекс (один раз)
+# 4. Corpus and index (once)
 uv run --no-sync football-rules ingest
 uv run --no-sync football-rules clean
 uv run --no-sync football-rules chunk
 uv run --no-sync football-rules index
 ```
 
-PDF и веса не хранятся в Git: см. [docs/ifab-sources.md](docs/ifab-sources.md). Устройство по умолчанию `--device auto` (CUDA, если есть, иначе CPU).
-
-Эмбеддинги по умолчанию: `Qwen3-Embedding-4B` в 4-bit (загрузка около 8 ГБ, проверено на RTX 3060 6 ГБ). **Без GPU** нужна лёгкая модель: поставьте `--extra cpu` и до шага 3 задайте переменную, она действует на все команды:
+**Without a GPU**, install with `--extra cpu` and select the 0.6B embedding model before step 3. The variable applies to every command:
 
 ```powershell
 $env:FOOTBALL_RULES_EMBEDDING = "0.6b"
 ```
 
-У каждой модели свой индекс: после переключения один раз выполните `football-rules index`. Разово модель выбирает флаг `--embedding 0.6b`.
+Each embedding model has its own index, so run `football-rules index` once after switching. To switch for a single command, pass `--embedding 0.6b`.
 
-## Чат
+PDFs and weights are not stored in Git; see [docs/ifab-sources.md](docs/ifab-sources.md).
+
+## Chat
 
 ```powershell
 uv run --no-sync football-rules
 ```
 
-Команда без аргументов открывает чат. Модели и индекс загружаются один раз, дальше просто пишешь вопросы. Язык определяется по алфавиту вопроса, так что русский и английский можно смешивать без переключений. Примерно так выглядит ответ:
+Models and the index load once per session. The language is detected from the question's alphabet, so you can mix English and Russian freely. The output looks like this:
 
 ```text
 > Мяч частично над боковой линией. Он вне игры?
@@ -80,112 +136,64 @@ Model: gemini-2.5-flash-lite
 Sources (document:PDF page): ifab-2026-27-ru:103 (printed p. 101)
 ```
 
-| Команда | Что делает |
+| Command | Action |
 |---|---|
-| `/sources`, `/s` | Фрагменты контекста последнего ответа, `[cited]` отмечает процитированные |
-| `/save [заметка]` | Дописать вопрос, ответ и источники в `tmp/saved-questions.jsonl` |
-| `/model [имя\|номер]` | Показать или сменить модель Gemini (`/model 2`) |
-| `/lang [auto\|ru\|en]` | Зафиксировать язык вместо автоопределения |
-| `/rerank [on\|off]` | Включить reranker (модель загружается при первом включении) |
-| `/settings` | Текущие настройки |
-| `/help`, `/exit` | Справка и выход (работают и русские `/помощь`, `/выход`) |
+| `/sources`, `/s` | Show the context of the last answer; `[cited]` marks the cited fragments |
+| `/save [note]` | Append the question, answer and sources to `tmp/saved-questions.jsonl` |
+| `/model [name\|number]` | Show or change the Gemini model (`/model 2`) |
+| `/lang [auto\|ru\|en]` | Fix the language instead of detecting it |
+| `/rerank [on\|off]` | Toggle the reranker (loaded on first use) |
+| `/settings` | Show current settings |
+| `/help`, `/exit` | Help and exit |
 
-`Ctrl+C` во время генерации отменяет только текущий вопрос, `Ctrl+D` выходит. На Linux/macOS работают стрелки и история ввода между сессиями (`tmp/chat-history`).
+`Ctrl+C` during generation cancels only the current question; `Ctrl+D` exits. Startup options: `football-rules chat --rerank --model gemini-3.8-flash --language en`.
 
-Параметры запуска: `football-rules chat --rerank --model gemini-3.8-flash --language en --device cpu`.
-
-## Один вопрос
+## Single question
 
 ```powershell
-uv run --no-sync football-rules ask "Можно ли забить гол непосредственно с вбрасывания?"
-uv run --no-sync football-rules ask "Вратарь держал мяч девять секунд. Что назначить?" --sources
-uv run --no-sync football-rules ask "Can a player be offside from a throw-in?" --json
+uv run --no-sync football-rules ask "Can a player be offside from a throw-in?"
+uv run --no-sync football-rules ask "The goalkeeper held the ball for nine seconds. What is awarded?" --sources
+uv run --no-sync football-rules ask "Можно ли забить гол непосредственно с вбрасывания?" --json
 ```
 
-Статусы ответа:
-- `answered` — ответ подтверждён фрагментами контекста со ссылками `document_id:pdf_page`;
-- `needs_clarification` — правило найдено, но в описании эпизода не хватает фактов;
-- `insufficient_context` — в контексте нет оснований (пустой контекст отсекается локально, без вызова API).
+Answer statuses:
+
+- `answered`: supported by context fragments, cited as `document_id:pdf_page`.
+- `needs_clarification`: the rule was found, but the described situation lacks a necessary fact.
+- `insufficient_context`: the context does not support an answer. An empty context is rejected locally, without an API call.
 
 ## Docker (CPU)
 
-В образе по умолчанию модель 0.6B, индекс для неё: `football-rules index --embedding 0.6b`.
-
-Образ не содержит PDF и весов, они монтируются из `data/`:
+The image uses the 0.6B model. PDFs, weights and the index are mounted from `data/`, so first complete steps 3 and 4 with `FOOTBALL_RULES_EMBEDDING=0.6b`.
 
 ```powershell
 docker build -t football-rules-rag .
 docker run --rm -it --env-file .env -v "${PWD}/data:/app/data" football-rules-rag
-docker run --rm --env-file .env -v "${PWD}/data:/app/data" football-rules-rag ask "Можно ли забить гол с вбрасывания?"
+docker run --rm --env-file .env -v "${PWD}/data:/app/data" football-rules-rag ask "Can you score directly from a throw-in?"
 ```
 
-## Качество
-
-Метрика **Complete Evidence Rate (CER)**: доля вопросов, для которых собранный контекст покрывает ≥80% текста каждого нужного фрагмента правил. Датасет: 71 dev-ситуация, 142 вопроса RU/EN.
-
-### Структурные чанки и раздельные настройки RU/EN (эта ветка)
-
-CER при равном бюджете 2800 токенов, без reranker; подробности и ограничения в
-[журнале экспериментов](docs/experiments/cer-improvement.md):
-
-| Пайплайн | dev RU | dev EN | test RU | test EN |
-|---|---:|---:|---:|---:|
-| прежний `main` | 67.61% (48/71) | 78.87% (56/71) | 65.22% (15/23) | 78.26% (18/23) |
-| **новый** | **84.51% (60/71)** | **94.37% (67/71)** | **69.57% (16/23)** | **91.30% (21/23)** |
-
-На 50 новых вопросах, написанных до запуска поиска, прирост меньше: RU 68% → 80%,
-EN 74% → 82% (бюджет 2800); с `--embedding 4b` 84% / 88%.
-
-### Прежняя конфигурация в `main` (токенизатор Qwen3, бюджет 2800 токенов)
-
-| Конфигурация | Бюджет (токенизатор) | CER RU | CER EN | Средний контекст RU / EN |
-|---|---|---:|---:|---:|
-| Qwen3-0.6B + BM25 + RRF60 (контроль на Qwen3) | 2048 (Qwen3) | 59.15% (42/71) | 76.06% (54/71) | 2015.2 ток. (7.85 ч.) / 2028.7 ток. (11.11 ч.) |
-| **Qwen3-0.6B + BM25 + RRF60 (default)** | **2800 (Qwen3)** | **67.61% (48/71)** | **78.87% (56/71)** | **2765.0 ток. (10.55 ч.) / 2782.9 ток. (15.06 ч.)** |
-| То же + Qwen3-Reranker-0.6B (`/rerank`) | 2800 (Qwen3) | 69.01% (49/71) | 85.92% (61/71) | 2769.8 ток. (10.82 ч.) / 2781.3 ток. (15.80 ч.) |
-
-Бюджет `2800` токенов Qwen3 выбран как ближайший круглый эквивалент прежних `2048` токенов BGE-M3 для русского текста (токенизатор Qwen3 дробит RU в `1.346×` мельче: `2048 × 1.346 ≈ 2756`). Увеличение бюджета расширило и английский контекст (`11.11 → 15.06` чанка).
-
-### Историческое сравнение методов (исследовательские прогоны, бюджет 2048 токенов BGE-M3)
-
-| Конфигурация | CER RU | CER EN |
-|---|---:|---:|
-| Dense `BAAI/bge-m3` (исторический baseline) | 56.34% | 69.01% |
-| BM25 Okapi | 59.15% | 70.42% |
-| Qwen3-0.6B + BM25 + RRF60 (E10) | 66.20% | 76.06% |
-| То же + Qwen3-Reranker-0.6B (`/rerank`, E15) | 70.42% | 77.46% |
-
-Как получены эти числа и что ещё пробовали (query rewriting, stemming, русская лемматизация `pymorphy3` и стоп-слова, learned sparse, сравнение промптов и моделей Gemini): [docs/experiments-summary.md](docs/experiments-summary.md). Код ранних экспериментов лежит в git-истории (тег `archive/research-experiments`).
-
-Перемерить текущую конфигурацию (без вызовов Gemini, ключ не нужен):
-
-```powershell
-uv run --no-sync python scripts/evaluate.py            # dev
-uv run --no-sync python scripts/evaluate.py --rerank
-```
-
-`evaluate.py` гоняет тот же `RetrievalPipeline`, что и чат, с бюджетом языка из `config.py` (`--budget 2800` задаёт общий). Test-сплит (25 ситуаций) запускался на четырёх готовых конфигурациях (см. журнал экспериментов), но не использовался при выборе конфигурации: `--split test` стоит запускать только для финальной проверки.
-
-## Структура
+## Project layout
 
 ```text
 src/football_rules/
-├── cli.py            # football-rules: chat (по умолчанию), ask, ingest, clean, chunk, index, search
-├── config.py         # Пути и параметры по умолчанию
-├── ingestion/        # PDF → страницы → очистка → чанки с provenance
-├── retrieval/        # Qwen3 + Qdrant, BM25, RRF, reranker, упаковка контекста, pipeline.py
-├── generation/       # Gemini с JSON-схемой и проверкой ссылок
-├── app/              # AskSession, форматирование, чат
-└── evaluation/       # CER по координатам текста
+├── cli.py            # football-rules: chat (default), ask, ingest, clean, chunk, index, search
+├── config.py         # Paths, defaults and per-language retrieval profiles
+├── ingestion/        # PDF → pages → cleaning → structural chunks with provenance
+├── retrieval/        # Embeddings + Qdrant, BM25, RRF, reranker, context packing, pipeline
+├── generation/       # Gemini with a JSON schema and citation checks
+├── app/              # AskSession, formatting, chat
+└── evaluation/       # CER over text coordinates
 scripts/
-├── setup_data.py     # Скачать PDF и pinned-модели
-├── evaluate.py       # CER рабочей конфигурации
-└── validate_dataset.py
-data/evaluation/      # 100 RU/EN сценариев (75 dev / 25 test) и evidence-координаты
-tests/                # Unit-тесты: без PDF, весов и API-ключа
+├── setup_data.py     # Download PDFs and pinned models
+├── evaluate.py       # CER of the working configuration
+├── validate_dataset.py
+└── experiments/      # Code behind the experiment log
+data/evaluation/        # 100 EN/RU scenarios (75 dev / 25 test) with evidence coordinates
+data/evaluation-fresh/  # 50 new EN/RU questions
+tests/                  # Unit tests: no PDFs, weights or API key needed
 ```
 
-## Проверки
+## Checks
 
 ```powershell
 uv lock --check
@@ -194,8 +202,10 @@ uv run --no-sync python -m unittest discover -s tests
 uv run --no-sync python scripts/validate_dataset.py
 ```
 
-## Ограничения
+## Limitations
 
-- Только текст редакции **IFAB 2026/27**: картинки и схемы из PDF не используются.
-- Оценочный датасет составлен и сверен с PDF AI-ассистентом; экспертной проверки арбитром не было.
-- PDF правил IFAB/РФС защищены авторским правом издателей и не входят в репозиторий. Код распространяется по лицензии [MIT](LICENSE).
+- Only the text of the **2026/27** edition is used; diagrams and images in the PDFs are ignored.
+- Both question sets were written by an AI assistant and have not been reviewed by a referee. The new questions cover only Laws 1–17 and were written by the same assistant that worked on the pipeline.
+- CER does not measure answer correctness. Gemini's answers have not been re-evaluated since the retrieval changes.
+- The held-out test split was run on earlier 0.6B versions, not on the current default. Those results are in the experiment log.
+- The IFAB and RFS PDFs are protected by their publishers' copyright and are not part of this repository. The code is released under the [MIT license](LICENSE).
