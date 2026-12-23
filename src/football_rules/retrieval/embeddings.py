@@ -1,9 +1,12 @@
-"""Pinned local Qwen3-Embedding-0.6B with separate document and query encoding."""
+"""Pinned local Qwen3-Embedding (0.6B, or 4B in 4-bit) with separate document and query encoding."""
 
+from dataclasses import dataclass
 from importlib.metadata import version
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Protocol
 
+from football_rules.config import DEFAULT_EMBEDDING
 from football_rules.retrieval.model_utils import (
     resolve_device,
     verify_pinned_model_files,
@@ -21,6 +24,34 @@ MODEL_FILES = (
     "modules.json",
     "1_Pooling/config.json",
 )
+
+
+@dataclass(frozen=True)
+class EmbeddingModel:
+    model_id: str
+    revision: str
+    path: Path
+    files: tuple[str, ...]
+    dimension: int
+    four_bit: bool = False
+
+
+EMBEDDING_MODELS = {
+    "0.6b": EmbeddingModel(MODEL_ID, MODEL_REVISION, MODEL_DIR, MODEL_FILES, 1024),
+    "4b": EmbeddingModel(
+        "Qwen/Qwen3-Embedding-4B",
+        "5cf2132abc99cad020ac570b19d031efec650f2b",
+        Path("data/models/qwen3-embedding-4b"),
+        (
+            "model-00001-of-00002.safetensors",
+            "model-00002-of-00002.safetensors",
+            "model.safetensors.index.json",
+            *MODEL_FILES[1:],
+        ),
+        2560,
+        four_bit=True,
+    ),
+}
 QUERY_PROMPT = (
     "Instruct: Given a web search query, retrieve relevant passages that answer the query"
     "\nQuery:"
@@ -40,15 +71,22 @@ class Embedder(Protocol):
 
 
 class QwenEmbedder:
-    """Qwen3-Embedding-0.6B; the instruction prefix is applied only to queries."""
+    """Qwen3-Embedding; the instruction prefix is applied only to queries."""
 
-    dimension = 1024
-
-    def __init__(self, model_path: Path = MODEL_DIR, *, device: str = "auto") -> None:
+    def __init__(
+        self,
+        model_path: Path | None = None,
+        *,
+        device: str = "auto",
+        name: str = DEFAULT_EMBEDDING,
+    ) -> None:
+        self.spec = EMBEDDING_MODELS[name]
+        self.dimension = self.spec.dimension
+        model_path = model_path or self.spec.path
         verify_pinned_model_files(
             model_path,
-            MODEL_REVISION,
-            MODEL_FILES,
+            self.spec.revision,
+            self.spec.files,
             "Download Qwen model files from the pinned revision; see README.md",
         )
 
@@ -57,12 +95,19 @@ class QwenEmbedder:
 
         self.device = resolve_device(device)
         torch.set_num_threads(4)
+        model_kwargs: dict[str, object] = {
+            "dtype": torch.float32,
+            "attn_implementation": "sdpa",
+        }
+
+        if self.spec.four_bit:
+            model_kwargs = {**model_kwargs, **self._four_bit_kwargs()}
 
         self.model = SentenceTransformer(
             str(model_path),
             device=self.device,
             local_files_only=True,
-            model_kwargs={"dtype": torch.float32, "attn_implementation": "sdpa"},
+            model_kwargs=model_kwargs,
         )
         self.model.tokenizer.padding_side = "left"
 
@@ -72,14 +117,41 @@ class QwenEmbedder:
         self.max_tokens = self.model.max_seq_length
         self.batch_size = 2
 
+    def _four_bit_kwargs(self) -> dict[str, object]:
+        """4B weights take 8 GB in fp16; nf4 fits a 6 GB laptop GPU."""
+        if self.device != "cuda":
+            raise ValueError(
+                "The 4b embedding model needs CUDA; on CPU use --embedding 0.6b "
+                "or set FOOTBALL_RULES_EMBEDDING=0.6b"
+            )
+
+        if any(find_spec(name) is None for name in ("bitsandbytes", "accelerate")):
+            raise ValueError(
+                "The 4b embedding model needs bitsandbytes: "
+                "uv sync --locked --extra cuda"
+            )
+
+        import torch
+        from transformers import BitsAndBytesConfig
+
+        return {
+            "dtype": torch.float16,
+            "device_map": {"": 0},
+            "quantization_config": BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type="nf4",
+                bnb_4bit_compute_dtype=torch.float16,
+            ),
+        }
+
     def parameters(self) -> dict[str, object]:
         return {
-            "model": MODEL_ID,
-            "revision": MODEL_REVISION,
+            "model": self.spec.model_id,
+            "revision": self.spec.revision,
             "dimension": self.dimension,
             "normalize_embeddings": True,
             "device": self.device,
-            "dtype": "float32",
+            "dtype": "nf4/float16" if self.spec.four_bit else "float32",
             "batch_size": self.batch_size,
             "max_seq_length": self.max_tokens,
             "query_prompt": QUERY_PROMPT,

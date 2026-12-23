@@ -1,7 +1,7 @@
 """Measure retrieval quality (Complete Evidence Rate) of the production pipeline.
 
 Runs the same RetrievalPipeline as `football-rules ask/chat` (Qwen3 + BM25 + RRF60,
-optionally the reranker, 2048-token context packing) over the RU/EN evaluation
+same-Law boost, optionally the reranker, per-language context budget) over the RU/EN evaluation
 questions and checks whether the packed context contains the gold evidence spans.
 No Gemini calls are made, so no API key is needed.
 
@@ -20,8 +20,10 @@ from football_rules.config import (
     DEFAULT_CHUNKS_PATH,
     DEFAULT_CLEANED_PAGES_PATH,
     DEFAULT_DEVICE,
+    DEFAULT_EMBEDDING,
     DEFAULT_QDRANT_PATH,
     DEVICE_CHOICES,
+    EMBEDDING_CHOICES,
     SUPPORTED_LANGUAGES,
 )
 from football_rules.evaluation import evidence_metrics
@@ -91,9 +93,16 @@ def main() -> None:
     parser.add_argument("--split", choices=["dev", "test"], default="dev")
     parser.add_argument("--rerank", action="store_true")
     parser.add_argument("--device", choices=DEVICE_CHOICES, default=DEFAULT_DEVICE)
+    parser.add_argument(
+        "--embedding", choices=EMBEDDING_CHOICES, default=DEFAULT_EMBEDDING
+    )
     parser.add_argument("--database", type=Path, default=DEFAULT_QDRANT_PATH)
     parser.add_argument("--chunks", type=Path, default=DEFAULT_CHUNKS_PATH)
     parser.add_argument("--pages", type=Path, default=DEFAULT_CLEANED_PAGES_PATH)
+    parser.add_argument(
+        "--budget", type=int, help="Same token budget for both languages"
+    )
+    parser.add_argument("--language", choices=SUPPORTED_LANGUAGES)
     parser.add_argument("--limit", type=int, help="Evaluate only the first N questions")
     parser.add_argument(
         "--output", type=Path, help="Per-question JSON report (default under tmp/)"
@@ -105,15 +114,25 @@ def main() -> None:
     pages = {
         (page["document_id"], page["pdf_page"]): page for page in read_jsonl(args.pages)
     }
-    records = evaluation_records(args.split)[: args.limit]
+    records = [
+        record
+        for record in evaluation_records(args.split)
+        if args.language in (None, record["language"])
+    ][: args.limit]
     rows = []
 
     with RetrievalPipeline(
-        args.database, chunks_path=args.chunks, rerank=args.rerank, device=args.device
+        args.database,
+        chunks_path=args.chunks,
+        rerank=args.rerank,
+        device=args.device,
+        embedding=args.embedding,
     ) as pipeline:
         for number, record in enumerate(records, start=1):
             started = perf_counter()
-            context = pipeline.retrieve(record["question"], record["language"])
+            context = pipeline.retrieve(
+                record["question"], record["language"], args.budget
+            )
             seconds = perf_counter() - started
             metrics = evidence_metrics(
                 context["documents"], record["required_evidence"], pages
@@ -135,6 +154,7 @@ def main() -> None:
     print()
     report = {
         "split": args.split,
+        "budget_override": args.budget,
         "settings": settings,
         "summary": summarize(rows),
         "questions": rows,

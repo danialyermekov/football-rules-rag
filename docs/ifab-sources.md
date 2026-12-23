@@ -1,38 +1,38 @@
-# Источники для первого корпуса Football Rules RAG
+# Sources of the Football Rules RAG corpus
 
-Проверено по открытым первичным источникам 22 октября 2026 года. Два PDF скачаны локально; редакция проверена внутри файлов. [Постраничный ingestion baseline реализован](ingestion.md); готовность корпуса к поиску ещё не подтверждена.
+Checked against public primary sources on 22 October 2026. Both PDFs were downloaded locally, and the edition was verified inside the files.
 
-## Подтверждено источниками
+## Confirmed by the sources
 
-- В [каталоге IFAB](https://theifab.com/documents/) доступны редакции **2026/27** и **2025/26**, включая английский PDF с отдельными страницами и русский перевод. Для первого корпуса предлагается одна редакция 2026/27. Наличие более старых документов не означает, что их нужно смешивать с текущими правилами.
-- [Английский PDF 2026/27, single pages](https://www.theifab.com/downloads/laws-of-the-game-202627-single-pages?l=en) скачан: 260 PDF-страниц, 23 437 157 байт. На обложке указано 26/27; внутри — 2026/27. Обычный запрос через urllib к домену downloads вернул 403; загрузка через официальный www-адрес с перенаправлениями и User-Agent сработала.
-- [РФС 24 июня 2026 года](https://www.rfs.ru/news/224570) опубликовал официальный русский перевод 2026/27 и сообщил о вступлении правил в силу 1 июля 2026 года. [Файл по ссылке из публикации](https://www.rfs.ru/subject/1/documents/preview?documentId=2079) скачан: 254 PDF-страницы, 21 158 429 байт. На обложке подтверждены 26/27 и статус официального перевода РФС.
-- При проверке ссылка с подписью `2026/27 (Russian)` в каталоге IFAB вела на URL с `202526` в имени. Само имя URL не доказывает редакцию содержимого; для локального русского источника использована ссылка из публикации РФС с проверкой внутри PDF. В дальнейшем редакцию каждого файла проверяем по содержимому, а не только подписи сайта или имени.
-- [IFAB: Notes on the Laws](https://theifab.com/laws/latest/notes-on-the-laws/) устанавливает приоритет английского текста при расхождении формулировок. Официальные языки публикации IFAB — английский, французский, немецкий и испанский; переводы национальных ассоциаций имеют отдельный статус. Следовательно, русский перевод РФС полезен для поиска и терминологии, но спорные формулировки необходимо сверять с английским оригиналом.
-- На сайте есть HTML-разделы правил, примечаний, протокола VAR, глоссария и рекомендаций судьям, а также [изменения 2026/27](https://theifab.com/law-changes/latest/). Разделы `latest` изменяемы: одного URL недостаточно для воспроизводимого указания редакции.
+- The [IFAB catalogue](https://theifab.com/documents/) offers the **2026/27** and **2025/26** editions, including an English single-page PDF and a Russian translation. The corpus uses one edition, 2026/27. The availability of older documents does not mean they should be mixed with the current Laws.
+- The [English 2026/27 PDF, single pages](https://www.theifab.com/downloads/laws-of-the-game-202627-single-pages?l=en) has 260 PDF pages and 23,437,157 bytes. The cover says 26/27; the inside says 2026/27. A plain urllib request to the downloads domain returned 403; downloading through the official www address with redirects and a User-Agent worked.
+- On [24 June 2026 the RFS](https://www.rfs.ru/news/224570) (Russian Football Union) published the official Russian translation of 2026/27 and announced that the Laws take effect on 1 July 2026. The [file linked from that publication](https://www.rfs.ru/subject/1/documents/preview?documentId=2079) has 254 PDF pages and 21,158,429 bytes. The cover confirms both 26/27 and the status of official RFS translation.
+- At the time of checking, the link labelled `2026/27 (Russian)` in the IFAB catalogue led to a URL containing `202526`. A URL alone does not prove which edition a file contains, so the Russian source uses the link from the RFS publication, verified inside the PDF. The edition of every file should be checked by its content, not only by a site label or file name.
+- [IFAB: Notes on the Laws](https://theifab.com/laws/latest/notes-on-the-laws/) gives the English text precedence where wordings differ. IFAB's official publication languages are English, French, German and Spanish; translations by national associations have a separate status. The RFS translation is therefore useful for search and terminology, but disputed wording must be checked against the English original.
+- The site also has HTML sections for the Laws, notes, the VAR protocol, the glossary and guidelines for referees, as well as the [2026/27 changes](https://theifab.com/law-changes/latest/). The `latest` sections can change, so a URL alone is not a reproducible reference to an edition.
 
-## Рекомендуемый минимальный корпус
+## Corpus composition
 
-1. Полный английский Laws of the Game 2026/27 с отдельными страницами — основной источник.
-2. Официальный русский перевод РФС того же сезона — отдельная языковая версия, связанная с английской на уровне правила и подраздела. Соответствие страниц разных языков не предполагается.
-3. HTML IFAB использовать для проверки структуры и ссылок; не индексировать его как ещё одну копию того же текста в baseline.
+1. The complete English Laws of the Game 2026/27, single pages: the primary source.
+2. The official RFS Russian translation of the same season: a separate language version, linked to the English one at the level of law and subsection. Pages are not assumed to match across languages.
+3. The IFAB HTML is used only to check structure and references. It is not indexed as another copy of the same text.
 
-Полный PDF нужно проверить на фактический состав и границы разделов: Laws 1–17, примечания, протоколы, глоссарий и рекомендации. Уже включённые приложения не следует повторно добавлять отдельными файлами. Циркуляры, испытания новых правил, национальные и турнирные регламенты пока исключить: у них иная область применимости и даты действия. Отдельный документ изменений полезен для следующего эксперимента с версиями, но дублирует часть базового текста.
+The full PDFs already include the notes, protocols, glossary and guidelines, so these are not added as separate files. Circulars, trials of new laws, and national or competition regulations are excluded because their scope and effective dates differ. The separate document on law changes would duplicate part of the base text.
 
-URL, издатель, язык, сезон, время загрузки, размер, число страниц и SHA-256 записаны в [source-manifest.json](source-manifest.json). Исходники лежат в `data/raw/` и исключены из Git. Для ссылок различаем физический номер PDF-страницы и напечатанный номер: например, правило 12.3 находится в EN на PDF-странице 119 / печатной 119, а в RU — на PDF-страницах 121–122 / печатных 119–120. Одного постоянного смещения между языками предполагать нельзя.
+The URL, publisher, language, season, download time, size, page count and SHA-256 are recorded in [source-manifest.json](source-manifest.json). The source files live in `data/raw/` and are excluded from Git. References distinguish the physical PDF page from the printed page number: for example, Law 12.3 is on PDF page 119 / printed 119 in EN, and on PDF pages 121–122 / printed 119–120 in RU. No constant offset between the languages should be assumed.
 
-Для оценки релевантности используем идентификаторы правила/подраздела в пределах конкретной редакции и доказательные фрагменты, независимо от будущей стратегии chunking. [Первый пилот](evaluation-pilot.md) содержит 12 авторских ситуаций на двух языках с отдельными ссылками на оба PDF.
+Relevance is evaluated with evidence passages tied to a law and subsection within a specific edition, independently of the chunking strategy. See the [dataset description](../data/evaluation/README.md).
 
-## Публикация на GitHub
+## Publishing on GitHub
 
-[Условия IFAB, пункт 4.2](https://theifab.com/terms-of-service/) содержат ограничения на воспроизведение и распространение контента, включая Laws of the Game. Свободный доступ к PDF не является подтверждением открытой лицензии для публичного корпуса или сервиса.
+[IFAB's terms, section 4.2](https://theifab.com/terms-of-service/), restrict the reproduction and distribution of content, including the Laws of the Game. Free access to the PDF is not evidence of an open licence for a public corpus or service.
 
-Практическое предложение: публиковать собственный код, описание источников, метаданные, процедуры воспроизведения и самостоятельно сформулированные тестовые сценарии. Не включать исходные PDF, полный извлечённый текст, набор всех chunks или дамп базы в публичный репозиторий без установленного основания/разрешения. Условия использования контента для внешнего RAG, передачи провайдеру модели и публичного сервиса требуют отдельного уточнения; эта заметка не подтверждает такое разрешение.
+In practice, this repository publishes its own code, source descriptions, metadata, reproduction steps and independently written test scenarios. The original PDFs, full extracted text, complete chunk set and database dumps should not be added to a public repository without an established basis or permission. Using the content in an external RAG service, sending it to a model provider, or running a public service needs separate clarification; this note does not confirm such permission.
 
-## Границы проверки
+## Scope of the checks
 
-Первичная исследовательская проверка: текст извлечён постранично с помощью pypdf во временные локальные файлы. Через PyMuPDF 1.26.7 отрисованы и визуально просмотрены обе обложки и страницы о восьми секундах (EN PDF 119, RU PDF 121). Страницы, подтверждающие пилотные ответы, прочитаны в извлечённом тексте. Эта проверка выполнялась во временном окружении uv без изменения зависимостей приложения.
+In the initial check, text was extracted page by page with pypdf. Both covers and the pages on the eight-second rule (EN PDF 119, RU PDF 121) were rendered with PyMuPDF 1.26.7 and inspected visually. The pages supporting the pilot answers were read as extracted text.
 
-Затем реализован ingestion с `pypdf==6.21.2` и `fonttools==4.67.0`, закреплёнными в зависимостях проекта. Сохранены все 514 страниц, проверено совпадение нормализованного текста со снимком датасета и сохранность development-доказательств. Дополнительно визуально проверены семь страниц со списками, таблицами, векторными схемами и сложным колонтитулом. [Подробные результаты и ограничения](ingestion.md).
+Ingestion was then implemented with `pypdf==6.21.2` and `fonttools==4.67.0`, pinned in the project's dependencies. All 514 pages were kept; the normalised text was checked against the dataset snapshot, and the development evidence was confirmed to be intact. Seven more pages with lists, tables, vector diagrams and a complex running header were inspected visually.
 
-Полнота и порядок извлечённого текста всего корпуса, таблицы, сноски, иллюстрации, соответствие всего состава переводов и все страницы визуально не проверены. Ни индекс, ни готовность корпуса к поиску, ни качество RAG не подтверждены. Следующий этап после разбора ingestion — согласование первого chunking с привязкой к исходным страницам.
+The completeness and order of the extracted text across the whole corpus, tables, footnotes, illustrations and the full correspondence of the translations have not been verified visually.

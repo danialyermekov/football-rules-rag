@@ -1,38 +1,38 @@
-# Архитектура Football Rules RAG
+# Football Rules RAG architecture
 
-Этот документ объясняет, как устроен RAG-пайплайн в проекте — от исходного PDF до ответа с указанием страниц.
+This document explains how the RAG pipeline works, from the source PDF to an answer with page citations.
 
-## Общая схема
+## Overview
 
 ```text
 IFAB / RFS PDF (2026/27, EN + RU)
    │
-   ▼  [ingestion/pdf.py]        постраничное извлечение текста (pypdf) + SHA-256 проверка
+   ▼  [ingestion/pdf.py]        page-by-page text extraction (pypdf) + SHA-256 check
 pages.jsonl
    │
-   ▼  [ingestion/cleaning.py]   удаление колонтитулов/номеров страниц, склейка переносов
+   ▼  [ingestion/cleaning.py]   remove running headers and page numbers, join hyphenated line breaks
 cleaned-pages.jsonl
    │
-   ▼  [ingestion/chunking.py]   разбиение на чанки (1000 символов, overlap 150) с provenance
-chunks.jsonl (773 чанка: 384 EN + 389 RU)
+   ▼  [ingestion/chunking.py]   structural chunks (structure.py): law > section > list items, up to 1000 chars, with provenance
+chunks.jsonl (843 chunks: 419 EN + 424 RU)
    │
    ├─────────────────────────────────────────┐
    ▼                                         ▼
 [retrieval/embeddings.py + store.py]    [retrieval/bm25.py]
-Dense: Qwen3-Embedding-0.6B -> Qdrant   Lexical: BM25 Okapi (k1=1.2, b=0.75)
+Dense: Qwen3-Embedding-4B (nf4) -> Qdrant   Lexical: BM25 Okapi (k1=1.2, b=0.75)
    │                                         │
    └─────────────────┬───────────────────────┘
                      ▼
             [retrieval/hybrid.py]
-            Reciprocal Rank Fusion (RRF60, ветви по 50 кандидатов)
+            RRF (k=20) over the language's whole corpus + same-law boost (top 80)
                      │
-                     ▼  (опционально --rerank)
+                     ▼  (optional, --rerank)
             [retrieval/reranking.py]
             CrossEncoderReranker (Qwen3-Reranker-0.6B)
                      │
                      ▼
             [retrieval/context.py]
-            pack_context: сборка целых чанков в бюджет 2048 токенов (токенизатор Qwen)
+            pack_context: whole chunks within the language budget: RU 4400, EN 2800 (Qwen tokenizer)
                      │
                      ▼
             [generation/gemini.py]
@@ -40,26 +40,26 @@ Dense: Qwen3-Embedding-0.6B -> Qdrant   Lexical: BM25 Okapi (k1=1.2, b=0.75)
                      │
                      ▼
             [app/service.py, app/chat.py, cli.py]
-            AskSession + CLI: `chat` (по умолчанию) и `ask`
+            AskSession + CLI: `chat` (default) and `ask`
 ```
 
-## Слои и модули (`src/football_rules/`)
+## Layers and modules (`src/football_rules/`)
 
-| Слой | Файлы | За что отвечает |
+| Layer | Files | Responsibility |
 |---|---|---|
-| Конфигурация и I/O | `config.py`, `io.py`, `cli.py` | Пути, параметры по умолчанию, атомарная запись JSONL, CLI-команды |
-| Ingestion | `ingestion/pdf.py`, `cleaning.py`, `chunking.py` | Чтение PDF по манифесту, очистка страниц с сохранением координат исходного текста, чанкинг |
-| Retrieval | `retrieval/model_utils.py`, `embeddings.py`, `store.py`, `bm25.py`, `hybrid.py`, `reranking.py`, `context.py`, `pipeline.py` | Выбор устройства, Qwen3-эмбеддинги, Qdrant Local, BM25, RRF-слияние, опциональный reranker, упаковка контекста. `RetrievalPipeline` собирает их в один путь, общий для чата и оценки |
-| Generation | `generation/gemini.py` | Запрос к Gemini с JSON-схемой (`answered`, `insufficient_context`, `needs_clarification`), защита от пустого контекста и валидация `citations` |
-| App | `app/service.py`, `app/formatter.py`, `app/chat.py` | `AskSession` (retrieval + Gemini, автоопределение языка), форматирование и сохранение ответов, интерактивный чат |
-| Evaluation | `evaluation/evidence.py`, `scripts/evaluate.py` | Complete Evidence Rate (CER) по координатам исходного текста для рабочей конфигурации |
+| Configuration and I/O | `config.py`, `io.py`, `cli.py` | Paths, defaults, atomic JSONL writes, CLI commands |
+| Ingestion | `ingestion/pdf.py`, `cleaning.py`, `chunking.py`, `structure.py` | Reading PDFs from the manifest, cleaning pages while keeping source text coordinates, chunking |
+| Retrieval | `retrieval/model_utils.py`, `embeddings.py`, `store.py`, `bm25.py`, `hybrid.py`, `reranking.py`, `context.py`, `pipeline.py` | Device selection, Qwen3 embeddings, Qdrant Local, BM25, RRF, optional reranker, context packing. `RetrievalPipeline` joins them into one path shared by the chat and the evaluation |
+| Generation | `generation/gemini.py` | Gemini request with a JSON schema (`answered`, `insufficient_context`, `needs_clarification`), empty-context guard and `citations` validation |
+| App | `app/service.py`, `app/formatter.py`, `app/chat.py` | `AskSession` (retrieval + Gemini, language detection), formatting and saving answers, interactive chat |
+| Evaluation | `evaluation/evidence.py`, `scripts/evaluate.py` | Complete Evidence Rate (CER) over source text coordinates for the working configuration |
 
-## Ключевые инженерные решения
+## Key engineering decisions
 
-1. **Провенанс на уровне символов (provenance).** Каждый чанк хранит `document_id`, `pdf_page`, `printed_page` и `source_spans` в исходной странице. Это позволяет считать покрытие правил независимо от выбранного размера чанка и проверять, что LLM сослалась на реально переданные страницы.
-2. **Оценка поиска через Complete Evidence Rate (CER).** Вместо жёсткой привязки к ID старых чанков оценка проверяет, покрывает ли собранный контекст ≥80% непробельных символов каждого необходимого фрагмента правила.
-3. **Защита от галлюцинаций на уровне кода.**
-   - При пустом контексте `generate_answer` возвращает `insufficient_context` локально, без вызова API.
-   - `valid_citations` проверяет, что все ссылки (`document_id:pdf_page`) уникальны и действительно присутствовали в переданном контексте.
-4. **Один путь для продукта и оценки.** `chat`, `ask` и `scripts/evaluate.py` используют один и тот же `RetrievalPipeline` (`HybridRetriever` → опционально `CrossEncoderReranker` → `pack_context`), поэтому метрики относятся ровно к тому, что видит пользователь.
-5. **Только выигравшая конфигурация в коде.** Альтернативные эмбеддеры (BGE-M3, multilingual-E5), stemming, learned sparse, query rewriting, MLflow/Ragas-контур и прочие эксперименты удалены из `main`; они доступны в git-истории (тег `archive/research-experiments`), итоги в [experiments-summary.md](experiments-summary.md).
+1. **Character-level provenance.** Each chunk stores `document_id`, `pdf_page`, `printed_page` and its `source_spans` in the original page. This makes it possible to measure rule coverage independently of chunk size, and to check that the LLM cited pages it was actually given.
+2. **Retrieval is evaluated with Complete Evidence Rate (CER).** Instead of tying the evaluation to chunk IDs, it checks whether the assembled context covers at least 80% of the non-whitespace characters of every required rule passage.
+3. **Hallucination safeguards in code.**
+   - With an empty context, `generate_answer` returns `insufficient_context` locally, without an API call.
+   - `valid_citations` checks that all references (`document_id:pdf_page`) are unique and were present in the supplied context.
+4. **One path for product and evaluation.** `chat`, `ask` and `scripts/evaluate.py` use the same `RetrievalPipeline` (`HybridRetriever` → optional `CrossEncoderReranker` → `pack_context`), so the metrics describe exactly what the user gets.
+5. **The package contains only the working configuration.** Alternative embedders (BGE-M3, multilingual-E5), learned sparse retrieval, query rewriting, the MLflow/Ragas setup and other early experiments were removed. They remain in the Git history (tag `archive/research-experiments`), with results in [experiments-summary.md](experiments-summary.md). Code for the later CER experiments is in `scripts/experiments/`, with results in [experiments/cer-improvement.md](experiments/cer-improvement.md).

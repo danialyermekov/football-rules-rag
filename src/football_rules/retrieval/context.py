@@ -3,6 +3,8 @@
 from collections.abc import Callable
 from typing import Any
 
+SEAM_SLACK = 8
+
 
 def render_context(documents: list[dict[str, Any]]) -> str:
     """Format retrieved chunks with document and PDF page provenance headers."""
@@ -39,6 +41,13 @@ def pack_context(
             continue
 
         seen.add(identity)
+
+        # Cheap reject: re-tokenizing the whole context for a chunk that clearly does
+        # not fit dominated latency. The slack covers token merges at the seam.
+        if token_count + count_tokens(render_context([document])) > budget + SEAM_SLACK:
+            skipped.append({"chunk_id": identity, "reason": "token_budget"})
+            continue
+
         candidate_text = render_context([*selected, document])
         candidate_tokens = count_tokens(candidate_text)
 

@@ -20,6 +20,7 @@ SEPARATORS = ["\n\n", "\n", ". ", "! ", "? ", " ", ""]
 class ChunkConfig:
     chunk_size: int = 1000
     chunk_overlap: int = 150
+    strategy: str = "recursive"
 
     def __post_init__(self) -> None:
         if self.chunk_size <= 0:
@@ -28,7 +29,19 @@ class ChunkConfig:
         if not 0 <= self.chunk_overlap < self.chunk_size:
             raise ValueError("chunk_overlap must satisfy 0 <= overlap < chunk_size")
 
+        if self.strategy not in {"recursive", "structured"}:
+            raise ValueError("strategy must be recursive or structured")
+
     def parameters(self) -> dict[str, object]:
+        if self.strategy == "structured":
+            return {
+                "strategy": "structured",
+                "chunk_size": self.chunk_size,
+                "length_unit": "unicode_characters_without_heading",
+                "page_boundary": "never_cross",
+                "chunking_version": "0.2.0",
+            }
+
         return {
             **asdict(self),
             "strategy": "recursive_character",
@@ -234,7 +247,14 @@ def chunk_corpus(
             raise ValueError(f"Duplicate source page: {identity}")
 
         identities.add(identity)
-        chunks.extend(chunk_page(page, config))
+
+        if config.strategy == "recursive":
+            chunks.extend(chunk_page(page, config))
+
+    if config.strategy == "structured":
+        from football_rules.ingestion.structure import chunk_documents
+
+        chunks = chunk_documents(pages, config)
 
     if not chunks:
         raise ValueError("Source artifact contains no chunkable text")

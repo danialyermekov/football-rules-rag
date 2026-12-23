@@ -5,7 +5,11 @@ from unittest.mock import Mock
 
 from football_rules.io import write_jsonl
 from football_rules.retrieval.bm25 import BM25Retriever
-from football_rules.retrieval.hybrid import HybridRetriever, reciprocal_rank_fusion
+from football_rules.retrieval.hybrid import (
+    RRF_RANK_CONSTANT,
+    HybridRetriever,
+    reciprocal_rank_fusion,
+)
 from football_rules.retrieval.store import DenseRetriever, index_chunks
 
 
@@ -19,10 +23,10 @@ class HybridTests(unittest.TestCase):
         lexical = [hit("c", 100), hit("b", 20)]
         fused = reciprocal_rank_fusion(dense, lexical)
         self.assertEqual([row["chunk_id"] for row in fused], ["b", "a", "c"])
-        self.assertAlmostEqual(fused[0]["score"], 2 / 62)
+        self.assertAlmostEqual(fused[0]["score"], 2 / (RRF_RANK_CONSTANT + 2))
         self.assertEqual(fused[0]["branch_ranks"], {"dense": 2, "bm25": 2})
         self.assertEqual(fused[0]["branch_scores"], {"dense": 0.8, "bm25": 20})
-        self.assertAlmostEqual(fused[1]["score"], 1 / 61)
+        self.assertAlmostEqual(fused[1]["score"], 1 / (RRF_RANK_CONSTANT + 1))
         self.assertEqual(dense, [hit("a", 0.9), hit("b", 0.8)])
         self.assertEqual(lexical, [hit("c", 100), hit("b", 20)])
         self.assertEqual(
@@ -35,10 +39,17 @@ class HybridTests(unittest.TestCase):
             ["b", "a", "c"],
         )
 
+    def test_leader_of_one_branch_beats_a_chunk_ranked_50th_in_both(self):
+        dense = [hit(f"d{n}") for n in range(49)] + [hit("middling")]
+        lexical = [hit(f"l{n}") for n in range(49)] + [hit("middling")]
+        order = [row["chunk_id"] for row in reciprocal_rank_fusion(dense, lexical)]
+        self.assertLess(order.index("d0"), order.index("middling"))
+
     def test_empty_lists_and_duplicate_input_ids(self):
         self.assertEqual(reciprocal_rank_fusion([], []), [])
         self.assertAlmostEqual(
-            reciprocal_rank_fusion([], [hit("a")])[0]["score"], 1 / 61
+            reciprocal_rank_fusion([], [hit("a")])[0]["score"],
+            1 / (RRF_RANK_CONSTANT + 1),
         )
         for dense, lexical in [([hit("a"), hit("a")], []), ([], [hit("b"), hit("b")])]:
             with self.assertRaises(ValueError):

@@ -8,12 +8,15 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from football_rules.config import RETRIEVAL_PROFILES
 from football_rules.retrieval.store import read_chunks
 
 
-def tokenize(text: str) -> list[str]:
+def tokenize(text: str, prefix: int = 0) -> list[str]:
+    """Split into normalized words; `prefix` > 0 keeps only their first letters."""
     normalized = unicodedata.normalize("NFKC", text).casefold().replace("ё", "е")
-    return re.findall(r"[^\W_]+", normalized)
+    words = re.findall(r"[^\W_]+", normalized)
+    return [word[:prefix] for word in words] if prefix else words
 
 
 class BM25Retriever:
@@ -30,7 +33,12 @@ class BM25Retriever:
             for language in ("ru", "en")
         }
         self.terms = {
-            language: [Counter(tokenize(chunk["text"])) for chunk in documents]
+            language: [
+                Counter(
+                    tokenize(chunk["text"], RETRIEVAL_PROFILES[language].bm25_prefix)
+                )
+                for chunk in documents
+            ]
             for language, documents in self.documents.items()
         }
         self.lengths = {
@@ -63,7 +71,8 @@ class BM25Retriever:
             return []
 
         average_length = total_length / len(documents)
-        query_terms = sorted(set(tokenize(query)))
+        prefix = RETRIEVAL_PROFILES[language].bm25_prefix
+        query_terms = sorted(set(tokenize(query, prefix)))
         scores = []
 
         for document, terms, length in zip(

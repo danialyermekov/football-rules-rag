@@ -1,79 +1,79 @@
 # Football Rules evaluation dataset v0.2
 
-Синтетический текстовый набор для RAG по IFAB 2026/27: **100 ситуаций / 200 вопросов**. Одна JSONL-строка содержит ситуацию с двумя языковыми версиями. Это проверенный агентом черновик для разработки и ревью; независимой экспертной проверки нет. Подробнее об архитектуре и результатах: [архитектура](../../docs/architecture.md), [сводка экспериментов](../../docs/experiments-summary.md).
+A synthetic text dataset for RAG over IFAB 2026/27: **100 scenarios / 200 questions**. Each JSONL line holds one scenario in two languages. This is an agent-checked draft for development and review; there has been no independent expert review. For the architecture and results, see [architecture](../../docs/architecture.md), [early experiments](../../docs/experiments-summary.md) and the [CER experiment log](../../docs/experiments/cer-improvement.md).
 
-## Файлы
+## Files
 
-- `scenarios.jsonl`: вопросы, эталоны, критерии и ссылки на доказательства.
-- `evidence.jsonl`: 83 единицы доказательств; каждая связывает один смысловой источник с фрагментами английского и русского документов.
-- `manifest.json`: версия набора, происхождение, количества и контрольные суммы.
-- [Источники и SHA-256 PDF](../../docs/source-manifest.json).
+- `scenarios.jsonl`: questions, reference answers, criteria and evidence links.
+- `evidence.jsonl`: 83 evidence units; each links one semantic source to passages in the English and Russian documents.
+- `manifest.json`: dataset version, origin, counts and checksums.
+- [PDF sources and SHA-256](../../docs/source-manifest.json).
 
-## Как создано и что проверено
+## How it was created and checked
 
-Ситуации и ответы написаны AI coding assistant в этой сессии по положениям локальных PDF; внешние платные API для генерации не вызывались. Первые 12 перенесены из пилота с сохранением вопросов и ответов; критерии разложены на смысловые пункты и переведены на оба языка. В v0.1 добавлены 48 ситуаций, в v0.2 — ещё 40. Набор затрагивает все 17 правил; полноты покрытия подразделов это не означает.
+The scenarios and answers were written by an AI coding assistant from the local PDFs; no external paid APIs were used for generation. The first 12 were carried over from the pilot with their questions and answers unchanged; their criteria were split into semantic points and translated into both languages. Version 0.1 added 48 scenarios, and v0.2 another 40. The set touches all 17 Laws, which does not mean that every subsection is covered.
 
-Новая часть FR061–FR100 содержит обычные вопросы, разговорные и неявные формулировки, ошибочные предпосылки, недостаток данных и спорные случаи применения правил. Примеры: первое касание мяча при отборе, направление передачи при офсайде, умышленная игра защитника против рикошета, неподвижная рука, место нарушения относительно линии штрафной, момент обманного движения при пенальти и отсутствие влияния раннего входа. Когда условия не позволяют вынести решение, эталон требует объяснить критерии и запросить недостающие факты, а не выдумывать их.
+The newer part, FR061–FR100, contains ordinary questions, conversational and implicit wording, false premises, missing data and disputed applications of the Laws. Examples: the first touch of the ball in a tackle, the direction of a pass in offside, a defender's deliberate play versus a deflection, a motionless arm, the location of an offence relative to the penalty area line, the timing of a feint at a penalty, and early encroachment with no impact. Where the conditions do not allow a decision, the reference answer must explain the criteria and ask for the missing facts instead of inventing them.
 
-Агент сверил основания ответов по тексту соответствующих положений EN/RU. Это проверка тем же агентом, который писал примеры, поэтому возможны общие ошибки автора и проверяющего. Статус каждой записи — `agent_source_checked_not_expert_reviewed`. Проверка координат и хешей не проверяет правильность футбольной интерпретации или качество перевода. Визуально PDF ранее проверены выборочно; полного визуального аудита нет.
+The agent checked the basis of each answer against the corresponding EN/RU text. The same agent wrote the examples, so author and checker may share errors. Every record has the status `agent_source_checked_not_expert_reviewed`. Checking coordinates and hashes does not verify the football interpretation or the translation quality. The PDFs were inspected visually only in part; there has been no full visual audit.
 
-## Структура записи
+## Record structure
 
-| Поле | Значение |
+| Field | Meaning |
 |---|---|
-| `id` | Стабильный ID ситуации FR001–FR100 |
-| `scenario_group` | Группа близких ситуаций; при разбиении не разделять её между dev/test |
-| `edition` | Редакция источников 2026/27 |
-| `split` | 75 ситуаций `dev` и 25 `test`; RU/EN остаются вместе |
-| `question_type` | Ожидаемый характер ответа |
-| `questions` | Объект с `ru` и `en`; при эксперименте выбирается только один вопрос |
-| `reference_answers` | Эталонные объяснения на двух языках; допустимы другие правильные формулировки |
-| `must_include` | Обязательные смысловые пункты, не требования буквального совпадения |
-| `must_not_claim` | Примеры существенных ошибок; список не исчерпывающий |
-| `required_evidence` | Все перечисленные единицы необходимы для обоснования ответа; это AND-список |
-| `related_evidence` | Только связанный материал; не считать доказательством отсутствующего ответа |
-| `review_status`, `provenance` | Авторство, статус проверки, происхождение из пилота |
+| `id` | Stable scenario ID, FR001–FR100 |
+| `scenario_group` | Group of similar scenarios; must not be divided between dev and test |
+| `edition` | Source edition, 2026/27 |
+| `split` | 75 `dev` and 25 `test` scenarios; RU/EN stay together |
+| `question_type` | Expected type of answer |
+| `questions` | Object with `ru` and `en`; an experiment uses only one of them at a time |
+| `reference_answers` | Reference explanations in both languages; other correct wordings are acceptable |
+| `must_include` | Required semantic points, not literal matches |
+| `must_not_claim` | Examples of serious errors; not exhaustive |
+| `required_evidence` | All listed units are needed to support the answer; this is an AND list |
+| `related_evidence` | Related material only; not proof of a missing answer |
+| `review_status`, `provenance` | Authorship, review status, origin in the pilot |
 
-Состав по типам: 76 `answerable`, 7 `insufficient_information`, 11 `conditional_answer`, 6 `out_of_scope`. У out-of-scope `required_evidence` пустой: такой вопрос исключается из обычного Recall@K и оценивается по обоснованному ограничению ответа. У insufficient-information есть релевантные критерии правил, хотя данных об эпизоде недостаточно для решения.
+By type: 76 `answerable`, 7 `insufficient_information`, 11 `conditional_answer`, 6 `out_of_scope`. Out-of-scope scenarios have an empty `required_evidence`: they are excluded from ordinary Recall@K and judged by whether the answer states its limits with a reason. Insufficient-information scenarios do have relevant rule criteria, although the facts of the incident are not enough for a decision.
 
-Сохранена пропорция 75/25: 75 ситуаций (150 вопросов RU/EN) отнесены к dev, 25 (50 вопросов RU/EN) — к test. Dev содержит 58 answerable, 4 insufficient_information, 9 conditional_answer и 4 out_of_scope. Test содержит 18 answerable, 3 insufficient_information, 2 conditional_answer и 2 out_of_scope. Старое назначение всех FR001–FR060 сохранено; из 40 новых ситуаций 30 добавлены в dev и 10 в test. Близкие варианты существующих групп наследуют их часть. В dev сохранены 12 пилотных ситуаций и все связанные с ними группы.
+The split is 75/25: 75 scenarios (150 RU/EN questions) are in dev and 25 (50 RU/EN questions) in test. Dev has 58 answerable, 4 insufficient_information, 9 conditional_answer and 4 out_of_scope. Test has 18 answerable, 3 insufficient_information, 2 conditional_answer and 2 out_of_scope. The earlier assignment of FR001–FR060 was kept; of the 40 new scenarios, 30 went to dev and 10 to test. Close variants of existing groups inherit their split. Dev keeps the 12 pilot scenarios and all groups related to them.
 
-Разбиение выбрано вручную до настройки RAG, с учётом групп, тем и типов ответа; это не случайная репрезентативная выборка. Dev затрагивает все 17 правил; test не затрагивает правила 15 и 17. Не переносим уже использованные dev-группы ради формального покрытия test. Test предназначен для итоговой проверки после выбора настроек на dev. Не подбирать на нём chunking, retrieval или prompt; после систематического использования его ошибок при настройке он перестаёт быть отложенной проверкой. Весь набор открыт в версии для чтения, поэтому это holdout по использованию в экспериментах, а не скрытый внешний benchmark.
+The split was chosen by hand before RAG tuning, taking groups, topics and answer types into account; it is not a random representative sample. Dev touches all 17 Laws; test does not touch Laws 15 and 17. Dev groups that have already been used are not moved just to improve test coverage on paper. Test is meant for a final check after settings are chosen on dev. Do not tune chunking, retrieval or prompts on it: once its errors are used systematically for tuning, it stops being a held-out check. The whole set is openly readable, so it is a holdout by use in experiments, not a hidden external benchmark.
 
-RU/EN и перефразировки одного примера нельзя разводить между dev/test. Пересечение исходных правил между частями допустимо: мы проверяем новые вопросы к одному корпусу, а не способность отвечать по невиданным документам. Группировку следует дополнительно проверить при расширении набора. На 25 тестовых ситуациях один промах меняет долю успеха по ситуациям на 4 процентных пункта; RU/EN нельзя считать независимыми наблюдениями.
+RU/EN versions and paraphrases of one example must not be separated between dev and test. Overlap of source rules between the parts is acceptable: the aim is to test new questions about the same corpus, not answers about unseen documents. Grouping should be checked again when the set grows. With 25 test scenarios, one miss changes the scenario success rate by 4 percentage points; RU and EN are not independent observations.
 
-## Привязка к исходному тексту
+## Link to the source text
 
-У единицы доказательства есть `section` и `locators.en` / `locators.ru`. Языковые версии — альтернативные подтверждения одного положения, а не требование найти оба языка сразу. Для EN-only поиска используем английские координаты даже при русском вопросе. Для RU-only — русские. В смешанном корпусе не считаем повторное нахождение перевода дополнительным доказательством.
+An evidence unit has a `section` and `locators.en` / `locators.ru`. The language versions are alternative confirmations of one provision, not a requirement to find both languages at once. For EN-only retrieval, use the English coordinates even for a Russian question; for RU-only, the Russian ones. In a mixed corpus, finding the translation again does not count as extra evidence.
 
-Каждый locator содержит ID документа, физический номер PDF-страницы с 1, напечатанную страницу, диапазон символов и SHA-256 фрагмента. `section` действует в пределах указанной редакции; межсезонная стабильность нумерации не предполагается.
+Each locator holds a document ID, the physical PDF page number (from 1), the printed page, a character range and the passage's SHA-256. `section` is valid within the stated edition; numbering is not assumed to be stable between seasons.
 
-Диапазоны считаются в **локальном нормализованном снимке страниц** `data/processed/reference-pages.json`: текст pypdf на каждой странице преобразован через `' '.join(text.split())`, без Unicode-нормализации. `char_start` включён, `char_end` исключён; единица — Unicode code point Python, не байт. Хеш снимка записан в manifest. Повторное извлечение обоих PDF с `pypdf==6.21.2` и `fonttools==4.67.0` проверено: нормализованные страницы полностью совпали со снимком. После произвольной смены парсера совпадение координат не гарантируется.
+Ranges refer to a **local normalised page snapshot**, `data/processed/reference-pages.json`: the pypdf text of each page passed through `' '.join(text.split())`, without Unicode normalisation. `char_start` is inclusive and `char_end` exclusive; the unit is a Python Unicode code point, not a byte. The snapshot hash is recorded in the manifest. Repeated extraction of both PDFs with `pypdf==6.21.2` and `fonttools==4.67.0` was checked: the normalised pages matched the snapshot completely. Coordinates are not guaranteed to match after an arbitrary change of parser.
 
-Снимок сериализуется в UTF-8 без BOM, с LF и завершающим переводом строки. Для JSON/JSONL-артефактов с контрольными суммами LF закреплён в `.gitattributes`, чтобы Git не менял байты при checkout на другой системе.
+The snapshot is serialised as UTF-8 without BOM, with LF and a trailing newline. For JSON/JSONL artifacts with checksums, LF is fixed in `.gitattributes` so that Git does not change bytes on checkout on another system.
 
-Исходники, снимок и полный текст не включаются в Git. Восстановление снимка из тех же PDF описано ниже; если его хеш не совпал, нужно выяснить причину, а не автоматически принимать новые координаты. Эти координаты не относятся к будущим очищенным chunks: ingestion должен сохранить сопоставление с исходником или потребуется новая проверенная привязка.
+The source files, snapshot and full text are not in Git. Restoring the snapshot from the same PDFs is described below; if its hash does not match, find out why instead of accepting new coordinates automatically. These coordinates do not refer to cleaned chunks: ingestion must keep a mapping to the source, or a new verified mapping is needed.
 
-Некоторые подтверждения состоят из нескольких страниц и включают окружающий текст. Любое пересечение с диапазоном ещё не доказывает релевантность chunk: он должен содержать необходимое положение, включая существенные условия. Все подтверждения — достаточные проверенные основания для наших эталонов, а не исчерпывающая разметка всех релевантных мест корпуса. Перед строгим chunk-level Precision/Recall нужно оценить альтернативные найденные фрагменты; отсутствие фрагмента в разметке само по себе не доказывает нерелевантность.
+Some evidence spans several pages and includes surrounding text. Any overlap with a range does not by itself prove that a chunk is relevant: the chunk must contain the necessary provision, including its essential conditions. The evidence is a sufficient, checked basis for the reference answers, not an exhaustive annotation of every relevant place in the corpus. Before computing strict chunk-level Precision/Recall, assess the alternative passages found; the absence of a passage from the annotations does not prove that it is irrelevant.
 
-## Проверка
+## Validation
 
-Из корня проекта, без дополнительных зависимостей:
+From the project root, with no extra dependencies:
 
 ```powershell
 python scripts/validate_dataset.py
 python -m unittest discover -s tests -v
 ```
 
-Проверить также локальные PDF, снимок и координаты:
+To check the local PDFs, snapshot and coordinates as well:
 
 ```powershell
 python scripts/validate_dataset.py --check-sources
 ```
 
-После обычного клонирования последний режим потребует локальные исходники и тот же снимок. Тест целостности координат пропускается при отсутствии снимка; остальные тесты работают без PDF. Скрипты используют assertions: запуск с `python -O` не поддерживается.
+After an ordinary clone, the last mode needs the local source files and the same snapshot. The coordinate integrity test is skipped when the snapshot is missing; the other tests work without PDFs. The scripts use assertions, so running with `python -O` is not supported.
 
-После загрузки PDF по путям и SHA-256 из source-manifest снимок можно восстановить из PowerShell в корне проекта. Команда использует временное окружение uv, не меняя зависимости приложения:
+Once the PDFs are downloaded to the paths and match the SHA-256 values in source-manifest, the snapshot can be restored from PowerShell in the project root. The command uses a temporary uv environment and does not change the application's dependencies:
 
 ```powershell
 @'
@@ -93,12 +93,14 @@ target.write_bytes(content)
 '@ | uv run --no-project --with 'pypdf==6.21.2' --with 'fonttools==4.67.0' python -
 ```
 
-Валидатор проверяет ID, обязательные поля RU/EN, точные дубликаты вопросов, ссылки, покрытие 17 правил, целостность split-групп, размеры и хеши. Тесты дополнительно проверяют отклонение намеренно испорченных данных. Эти проверки не вычисляют retrieval/generation metrics и не заменяют смысловое ревью.
+The validator checks IDs, required RU/EN fields, exact duplicate questions, links, coverage of all 17 Laws, split-group integrity, sizes and hashes. The tests also check that deliberately corrupted data is rejected. These checks do not compute retrieval or generation metrics and do not replace a semantic review.
 
-## Использование в будущих экспериментах
+## Use in experiments
 
-В RAG передаём только вопрос выбранного языка и найденный контекст. Эталоны, рубрики и IDs требуемых доказательств остаются у evaluator и не индексируются вместе с правилами. Отдельно сравним LLM с эталонным контекстом и с результатом реального retrieval.
+Only the question in the chosen language and the retrieved context go to the RAG system. Reference answers, rubrics and required evidence IDs stay with the evaluator and are not indexed with the Laws. The LLM should be compared separately with the reference context and with real retrieval results.
 
-Поиск оцениваем по необходимым доказательствам и рангу, отдельно от качества ответа. После появления chunks построим их соответствие источнику и проверим релевантность. Дубликаты и переводы не должны искусственно увеличивать покрытие. При нескольких обязательных основаниях одного MRR недостаточно: нужно проверять полноту найденных доказательств. При сравнении chunking учитываем и одинаковое K, и бюджет контекста.
+Retrieval is judged by required evidence and rank, separately from answer quality. Duplicates and translations must not inflate coverage. When several pieces of evidence are required, MRR alone is not enough: completeness of the evidence found must be checked. Chunking comparisons should account for both equal K and the context budget.
 
-Ограничения v0.2: небольшой синтетический набор с преобладанием answerable-вопросов; некоторые формулировки специально подробно задают условия и проще естественных пользовательских запросов. Не включены реальные изображения, другие сезоны и регламенты соревнований. Упоминания кадров в текстовых вопросах не являются визуальными входами. 200 языковых вопросов — это 100 зависимых пар ситуаций, не 200 независимых наблюдений. При сравнении языков используем парный анализ, при оценке неопределённости — группы ситуаций. Разговорные формулировки написаны агентом, а не собраны у пользователей. Первый retrieval baseline измерен на dev; качество генерации и итоговая проверка на test пока не оценивались.
+Limitations of v0.2: a small synthetic set dominated by answerable questions; some questions spell out the conditions in detail and are easier than natural user queries. Real images, other seasons and competition regulations are not included. Mentions of video frames in text questions are not visual inputs. The 200 language questions are 100 dependent scenario pairs, not 200 independent observations. Language comparisons need paired analysis, and uncertainty estimates should use scenario groups. The conversational wording was written by the agent, not collected from users.
+
+Test status: the split was run on four earlier 0.6B configurations, but not on the current default. Details are in the [CER experiment log](../../docs/experiments/cer-improvement.md).
